@@ -1,0 +1,146 @@
+package app.controlme.core.property
+
+import app.controlme.core.*
+import io.kotest.property.Arb
+import io.kotest.property.arbitrary.*
+import java.time.ZoneId
+import java.time.ZoneOffset
+
+/** Shared generators for property tests. */
+object Gens {
+    val UTC: ZoneId = ZoneOffset.UTC
+    val SELF = "io.github.collintfr.controlme"
+    val LAUNCHER = "launcher"
+    val env = Env(UTC, SELF, setOf(LAUNCHER))
+
+    val pkgs = listOf("yt", "reddit", "insta", "maps", "msg", "tiktok", "chrome")
+    val pkg: Arb<String> = Arb.element(pkgs)
+
+    /** 2026-01-05 is a Monday. */
+    val BASE_DAY = java.time.LocalDate.of(2026, 1, 5).toEpochDay().toInt()
+    val BASE = Time.startOfDay(BASE_DAY, UTC)
+
+    val minute: Arb<Int> = Arb.int(0 until Time.DAY_MINUTES)
+    val window: Arb<TimeWindow> = Arb.bind(minute, minute) { a, b -> TimeWindow(a, b) }
+
+    val appRules: Arb<AppRules> = arbitrary {
+        AppRules(
+            group = Arb.enum<Group>().bind(),
+            dailyLimitMin = Arb.int(0..300).orNull(0.4).bind(),
+            breatherSec = Arb.int(0..120).orNull(0.5).bind(),
+            allowedTimes = Arb.list(window, 0..2).bind(),
+            maxOpensPerDay = Arb.int(0..20).orNull(0.6).bind(),
+            overrideEveryOpen = Arb.boolean().bind(),
+            breakReminderMin = Arb.int(1..90).orNull(0.6).bind(),
+            countsTowardTotal = Arb.boolean().bind(),
+        )
+    }
+
+    val lockdown: Arb<Lockdown> = arbitrary {
+        Lockdown(
+            enabled = Arb.boolean().bind(),
+            days = Arb.list(Arb.int(1..7), 0..10).bind().toSet(),
+            window = window.bind(),
+            remindBeforeMin = Arb.int(0..120).orNull().bind(),
+        )
+    }
+
+    val amount: Arb<StepAmount> = Arb.choice(
+        Arb.int(0..50).map { StepAmount.Percent(it) },
+        Arb.int(0..60).map { StepAmount.Minutes(it) },
+    )
+
+    val plan: Arb<StepDownPlan> = arbitrary {
+        StepDownPlan(
+            startMin = Arb.int(0..600).bind(),
+            startDay = BASE_DAY + Arb.int(-60..30).bind(),
+            amount = amount.bind(),
+            floorMin = Arb.int(0..300).bind(),
+            stepDow = Arb.int(1..7).bind(),
+            pauseIfOverDays = Arb.int(1..7).orNull(0.4).bind(),
+        )
+    }
+
+    val overrideSettings: Arb<OverrideSettings> = arbitrary {
+        OverrideSettings(
+            weeklyBudget = Arb.int(0..7).orNull(0.2).bind(),
+            kinds = Arb.list(Arb.enum<ChallengeKind>(), 0..4).bind().toSet(),
+            sliderRounds = Arb.int(1..10).bind(),
+            tapRounds = Arb.int(1..5).bind(),
+            reasonWords = Arb.int(50..300).bind(),
+        )
+    }
+
+    val rules: Arb<Rules> = arbitrary {
+        Rules(
+            apps = Arb.map(pkg, appRules, 0, 5).bind(),
+            dailyTotalMin = Arb.int(0..600).orNull(0.3).bind(),
+            totalPlan = plan.orNull(0.7).bind(),
+            appPlans = Arb.map(pkg, plan, 0, 2).bind(),
+            lockdown = lockdown.bind(),
+            overrides = overrideSettings.bind(),
+            breakReminderMin = Arb.int(1..90).orNull(0.6).bind(),
+            loosenDelayHours = Arb.int(0..72).bind(),
+            guardSettings = Arb.boolean().bind(),
+        )
+    }
+
+    val edit: Arb<Edit> = Arb.choice(
+        Arb.bind(pkg, appRules) { p, r -> Edit.SetApp(p, r) },
+        Arb.int(0..600).orNull(0.2).map { Edit.SetDailyTotal(it) },
+        plan.orNull(0.3).map { Edit.SetTotalPlan(it) },
+        Arb.bind(pkg, plan.orNull(0.3)) { p, pl -> Edit.SetAppPlan(p, pl) },
+        lockdown.map { Edit.SetLockdown(it) },
+        overrideSettings.map { Edit.SetOverrides(it) },
+        Arb.int(1..90).orNull().map { Edit.SetBreakReminder(it) },
+        Arb.int(0..72).map { Edit.SetLoosenDelay(it) },
+        Arb.boolean().map { Edit.SetGuard(it) },
+    )
+
+    /** Usage for a few days around the base day. */
+    val usage: Arb<Map<Int, Map<String, Long>>> =
+        Arb.map(Arb.int(BASE_DAY - 3..BASE_DAY + 3), Arb.map(pkg, Arb.long(0L..6 * Time.HOUR), 0, 5), 0, 7)
+
+    val target: Arb<OverrideTarget> = Arb.choice(
+        pkg.map { OverrideTarget.App(it) },
+        Arb.constant(OverrideTarget.Lockdown),
+        Arb.constant(OverrideTarget.Settings),
+        Arb.long(1L..5L).map { OverrideTarget.Pending(it) },
+    )
+
+    /** An event without a time; the stream generator adds increasing times. */
+    private val eventAt: Arb<(Long) -> Event> = Arb.choice(
+        Arb.element(pkgs + LAUNCHER + SELF).map { p -> { t: Long -> Event.Foreground(p, t) } },
+        Arb.constant { t: Long -> Event.Tick(t) },
+        Arb.constant { t: Long -> Event.Tick(t) },
+        Arb.constant { t: Long -> Event.ScreenOff(t) },
+        pkg.map { p -> { t: Long -> Event.PackageAdded(p, t) } },
+        pkg.map { p -> { t: Long -> Event.BreatherDone(p, t) } },
+        Arb.bind(target, Arb.int(1..120)) { tg, m -> { t: Long -> Event.OverrideEarned(tg, m, t) } },
+        edit.map { e -> { t: Long -> Event.EditRules(e, t) } },
+        Arb.long(1L..5L).map { id -> { t: Long -> Event.CancelPending(id, t) } },
+        Arb.constant { t: Long -> Event.ServiceStarted(t) },
+        Arb.choice(Arb.constant(Page.ControlMeSettings), pkg.map { Page.StoreListing(it) }).map { pg -> { t: Long -> Event.GuardedPage(pg, t) } },
+    )
+
+    /** Events in time order, a few seconds to a few hours apart. */
+    val events: Arb<List<Event>> = arbitrary {
+        val n = Arb.int(0..60).bind()
+        var t = BASE + Arb.long(0L..Time.HOUR * 20).bind()
+        List(n) {
+            t += Arb.choice(Arb.long(0L..60_000L), Arb.long(0L..10 * Time.MINUTE), Arb.long(0L..6 * Time.HOUR)).bind()
+            eventAt.bind()(t)
+        }
+    }
+
+    fun run(state: State, events: List<Event>, env: Env = Gens.env): Pair<State, List<Effect>> {
+        var s = state
+        val fx = mutableListOf<Effect>()
+        for (e in events) {
+            val d = Core.step(env, s, e)
+            s = d.state
+            fx += d.effects
+        }
+        return s to fx
+    }
+}
