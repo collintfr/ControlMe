@@ -22,6 +22,18 @@ object StepDown {
     fun limitOn(plan: StepDownPlan, day: Int, skipped: Set<Int> = emptySet()): Int =
         stepDays(plan, day).fold(plan.startMin) { limit, d -> if (d in skipped) limit else step(limit, plan) }
 
+    /** Limits for [count] days from [fromDay], with no skipped steps. Faster than calling [limitOn] per day. */
+    fun limits(plan: StepDownPlan, fromDay: Int, count: Int): IntArray {
+        val out = IntArray(count)
+        var limit = limitOn(plan, fromDay)
+        for (i in 0 until count) {
+            val d = fromDay + i
+            if (i > 0 && d > plan.startDay && Time.dow(d) == plan.stepDow) limit = step(limit, plan)
+            out[i] = limit
+        }
+        return out
+    }
+
     /** The next step after [day] and the limit it brings, if any step is left. */
     fun nextStep(plan: StepDownPlan, day: Int, skipped: Set<Int> = emptySet()): Pair<Int, Int>? {
         val now = limitOn(plan, day, skipped)
@@ -38,12 +50,14 @@ object StepDown {
     fun decide(plan: StepDownPlan, record: PlanRecord?, today: Int, usedOn: (Int) -> Long): PlanRecord {
         var rec = record ?: PlanRecord(decidedThrough = plan.startDay)
         val n = plan.pauseIfOverDays ?: return rec.copy(decidedThrough = maxOf(rec.decidedThrough, today))
-        for (d in stepDays(plan, today)) {
-            if (d <= rec.decidedThrough) continue
-            val overDays = (d - 7 until d).count { day ->
-                day >= plan.startDay && usedOn(day) > limitOn(plan, day, rec.skipped)
+        val todo = stepDays(plan, today).filter { it > rec.decidedThrough }
+        if (todo.isNotEmpty()) {
+            // The limit is the same on all 7 days before a step, so track it as we go.
+            var limit = limitOn(plan, todo.first() - 1, rec.skipped)
+            for (d in todo) {
+                val overDays = (d - 7 until d).count { day -> day >= plan.startDay && usedOn(day) > limit }
+                if (overDays >= n) rec = rec.copy(skipped = rec.skipped + d) else limit = step(limit, plan)
             }
-            rec = if (overDays >= n) rec.copy(skipped = rec.skipped + d) else rec
         }
         return rec.copy(decidedThrough = maxOf(rec.decidedThrough, today))
     }

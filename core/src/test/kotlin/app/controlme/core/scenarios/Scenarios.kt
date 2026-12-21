@@ -1,0 +1,204 @@
+package app.controlme.core.scenarios
+
+import app.controlme.core.*
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
+
+/** The user stories from docs/scenarios.md. Keep the two in sync. */
+class Scenarios : FunSpec({
+
+    story("1. Evening YouTube: you hit your 1h limit, beat the slider, pick 20 minutes, and get blocked again") {
+        rules(Rules(apps = mapOf(YOUTUBE to AppRules(Group.Controlled, dailyLimitMin = 60))))
+        at("Mon 19:00")
+        open(YOUTUBE); expectOpen(YOUTUBE)
+        use(59); blocks.shouldBeEmpty()
+        use(1)
+        val b = expectBlocked(YOUTUBE, BlockReason.AppLimit)
+        b.canOverride shouldBe true
+        b.overridesLeft shouldBe 3
+        Copy.clock(b.opensAgainAt!!, zone) shouldBe "12:00 AM"
+
+        var slider = Challenges.Slider(seed = 42, rounds = state.rules.overrides.sliderRounds)
+        slider = slider.release(if (slider.target == 1) 2 else slider.target - 1) // a miss
+        slider.done shouldBe 0
+        while (!slider.finished) slider = slider.release(slider.target)
+        earn(OverrideTarget.App(YOUTUBE), minutes = 20)
+        effects shouldContain Effect.Launch(YOUTUBE)
+
+        open(YOUTUBE); expectOpen(YOUTUBE)
+        use(19); blocks.shouldBeEmpty()
+        use(1)
+        expectBlocked(YOUTUBE, BlockReason.AppLimit).overridesLeft shouldBe 2
+    }
+
+    story("2. Midnight scroll: lockdown blocks Reddit, Messages still works, and you end lockdown early with a reason") {
+        rules(
+            Rules(
+                apps = mapOf(MESSAGES to AppRules(Group.Essential)),
+                lockdown = Lockdown(enabled = true, window = TimeWindow(22 * 60, 6 * 60), remindBeforeMin = 30),
+            ),
+        )
+        at("Mon 21:20")
+        open(CHROME); use(10)
+        effects.filterIsInstance<Effect.LockdownSoon>().size shouldBe 1
+        use(30)
+        effects.filterIsInstance<Effect.LockdownStarted>().size shouldBe 1
+        expectBlocked(CHROME, BlockReason.Lockdown)
+
+        at("Mon 23:00")
+        open(REDDIT)
+        Copy.clock(expectBlocked(REDDIT, BlockReason.Lockdown).opensAgainAt!!, zone) shouldBe "6:00 AM"
+        open(MESSAGES); expectOpen(MESSAGES)
+
+        Challenges.checkReason(REASON, pasted = false).ok shouldBe true
+        earn(OverrideTarget.Lockdown, minutes = 30)
+        open(REDDIT); expectOpen(REDDIT)
+        use(29); blocks.shouldBeEmpty()
+        use(1); expectBlocked(REDDIT, BlockReason.Lockdown)
+    }
+
+    story("3. Weak moment: raising a limit at 9 PM waits until 9 PM the next day, and App info shows the guard") {
+        rules(Rules(apps = mapOf(YOUTUBE to AppRules(Group.Controlled, dailyLimitMin = 60))))
+        at("Mon 21:00")
+        edit(Edit.SetApp(YOUTUBE, AppRules(Group.Controlled, dailyLimitMin = 90)))
+        state.rules.app(YOUTUBE).dailyLimitMin shouldBe 60
+        val waiting = state.pending.single()
+        Copy.clock(waiting.effectiveAt, zone) shouldBe "9:00 PM"
+
+        page(Page.ControlMeSettings)
+        effects.single().shouldBeInstanceOf<Effect.Guard>().overridesLeft shouldBe 3
+
+        at("Tue 20:59"); home()
+        state.rules.app(YOUTUBE).dailyLimitMin shouldBe 60
+        at("Tue 21:00"); home()
+        state.rules.app(YOUTUBE).dailyLimitMin shouldBe 90
+
+        // Making it stricter starts right away.
+        edit(Edit.SetApp(YOUTUBE, AppRules(Group.Controlled, dailyLimitMin = 30)))
+        state.rules.app(YOUTUBE).dailyLimitMin shouldBe 30
+        state.pending.shouldBeEmpty()
+    }
+
+    story("4. Installed TikTok: ControlMe asks you to uninstall it and blocks it every time") {
+        rules(Rules(apps = mapOf(TIKTOK to AppRules(Group.Banned))))
+        at("Tue 12:00")
+        installed(TIKTOK)
+        effects shouldBe listOf(Effect.AskUninstall(TIKTOK))
+        open(TIKTOK)
+        val b = expectBlocked(TIKTOK, BlockReason.Banned)
+        b.canOverride shouldBe false
+        b.opensAgainAt shouldBe null
+
+        val page = GuardPatterns.classify("com.android.vending", listOf("TikTok", "Install"), "ControlMe", mapOf("TikTok" to TIKTOK))
+        page shouldBe Page.StoreListing(TIKTOK)
+        page(page!!)
+        expectBlocked(TIKTOK, BlockReason.Banned)
+    }
+
+    story("5. Step-down month: going over on 3 days in week 2 pauses that week's step") {
+        rules(
+            Rules(
+                totalPlan = StepDownPlan(
+                    startMin = 185, startDay = Story.WEEK0, amount = StepAmount.Percent(10),
+                    floorMin = 90, stepDow = 1, pauseIfOverDays = 3,
+                ),
+            ),
+        )
+        fun normalDay(day: String, week: Int) { at("$day 09:00", week); open(CHROME); use(60); screenOff() }
+        for (d in Story.DAYS) normalDay(d, 0)
+
+        at("Mon 08:00", 1); home()
+        today().limitMin shouldBe 167
+        for (d in listOf("Mon", "Tue", "Wed")) {
+            at("$d 09:00", 1); open(CHROME); use(167)
+            expectBlocked(CHROME, BlockReason.DailyTotal)
+            earn(OverrideTarget.App(CHROME), 30); open(CHROME); use(30); screenOff()
+        }
+        for (d in listOf("Thu", "Fri", "Sat", "Sun")) normalDay(d, 1)
+
+        at("Mon 08:00", 2); home()
+        today().limitMin shouldBe 167 // paused
+        for (d in Story.DAYS) normalDay(d, 2)
+
+        at("Mon 08:00", 3); home()
+        today().limitMin shouldBe 150
+        today().nextStep shouldBe (Story.WEEK0 + 28 to 135)
+    }
+
+    story("6. Daily total reached: apps that count are blocked; Maps and Messages still work") {
+        rules(
+            Rules(
+                dailyTotalMin = 150,
+                apps = mapOf(MAPS to AppRules(Group.NotCounted), MESSAGES to AppRules(Group.Essential)),
+            ),
+        )
+        at("Mon 18:00")
+        open(MAPS); use(20)
+        open(YOUTUBE); use(150)
+        expectBlocked(YOUTUBE, BlockReason.DailyTotal)
+        open(MAPS); expectOpen(MAPS)
+        open(MESSAGES); expectOpen(MESSAGES)
+        open(REDDIT); expectBlocked(REDDIT, BlockReason.DailyTotal)
+        today().usedMs shouldBe 150 * Time.MINUTE
+        Copy.blockBody(BlockReason.DailyTotal, Time.startOfDay(today + 1, zone), zone) shouldBe
+            "Apps that count toward your total are paused until 12:00 AM. Other apps still work."
+    }
+
+    story("7. Breather and opens: wait 60 seconds each time; the 7th open of the day is blocked") {
+        rules(Rules(apps = mapOf(REDDIT to AppRules(Group.Controlled, breatherSec = 60, maxOpensPerDay = 6))))
+        at("Wed 10:00")
+        repeat(6) { i ->
+            open(REDDIT); expectBreather(REDDIT, 60)
+            open(Story.SELF) // the breather screen
+            wait(1)
+            breatherDone(REDDIT); effects shouldContain Effect.Launch(REDDIT)
+            open(REDDIT); expectOpen(REDDIT)
+            use(2)
+            if (i == 0) {
+                // Coming right back isn't a new open.
+                home(); waitSeconds(10); open(REDDIT); expectOpen(REDDIT)
+                state.opens[today]!![REDDIT] shouldBe 1
+            }
+            home(); wait(30)
+        }
+        open(REDDIT)
+        expectBlocked(REDDIT, BlockReason.OpensUsedUp)
+    }
+
+    story("8. Break reminder: after 20 minutes on Instagram you get a nudge") {
+        rules(Rules(apps = mapOf(INSTAGRAM to AppRules(Group.Controlled, breakReminderMin = 20))))
+        at("Thu 13:00")
+        open(INSTAGRAM)
+        use(19); effects.filterIsInstance<Effect.BreakReminder>().shouldBeEmpty()
+        use(1); effects.filterIsInstance<Effect.BreakReminder>() shouldBe listOf(Effect.BreakReminder(INSTAGRAM, 20))
+        use(20); effects.filterIsInstance<Effect.BreakReminder>() shouldBe listOf(Effect.BreakReminder(INSTAGRAM, 40))
+        Copy.breakReminder("Instagram", 20) shouldBe "You've been on Instagram for 20m. Time for a break?"
+    }
+
+    story("9. Updates: a newer release is offered, and a private repo shows 'can't check' without breaking") {
+        val body = javaClass.getResource("/release-sample.json")!!.readText()
+        val d = Updates.decide("0.1.0", Fetch.Ok(body)).shouldBeInstanceOf<UpdateDecision.Available>()
+        d.version shouldBe SemVer(0, 1, 1)
+        d.shaUrl shouldBe "https://github.com/collintfr/controlme/releases/download/v0.1.1/controlme-0.1.1.apk.sha256"
+        Updates.decide("0.1.1", Fetch.Ok(body)) shouldBe UpdateDecision.UpToDate
+        Updates.decide("0.1.0", Fetch.NotFound) shouldBe UpdateDecision.CantCheck
+        Copy.CANT_CHECK shouldBe "Can't check for updates right now. Try again later."
+    }
+})
+
+
+private val REASON = """
+    I need to look up the train schedule because my phone calendar says the last train home leaves
+    at midnight and I want to be sure it is still running tonight. My friend sent the link in a
+    Reddit thread, and I can't find it anywhere else. Earlier today the transit agency posted that
+    some late trains might be canceled for track work. If my train is canceled I need to book a
+    ride now, before prices go up and before the drivers stop working in this area. I will open
+    the thread, read the update, copy the times into my notes, and close the app right after.
+    I am not going to scroll the front page. I set this lockdown to protect my sleep, and I still
+    agree with that goal. This is a safety problem about getting home, not boredom. Tomorrow I
+    will save important links somewhere outside Reddit, so this doesn't happen again. Thank you,
+    past me, for making this hard; it made me stop and think first.
+""".trimIndent()

@@ -79,3 +79,12 @@ class StepDownProps : FunSpec({
         }
     }
 })
+
+class StepDownFastProps : FunSpec({
+    test("the fast limit list matches the day-by-day limits") {
+        checkAll(Gens.plan, Arb.int(-10..400)) { p, o ->
+            val from = p.startDay + o
+            StepDown.limits(p, from, 30).toList() shouldBe (from until from + 30).map { StepDown.limitOn(p, it) }
+        }
+    }
+})

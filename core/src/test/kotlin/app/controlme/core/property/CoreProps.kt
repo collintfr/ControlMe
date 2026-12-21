@@ -38,7 +38,7 @@ class CoreProps : FunSpec({
 
     test("saving and loading in the middle changes nothing") {
         checkAll(cfg, Gens.rules, Gens.events, Gens.events) { r, a, b ->
-            val tail = b.map { it.shift(a.lastOrNull()?.at ?: 0L) }
+            val tail = b.map { it.shift((a.lastOrNull()?.at ?: Gens.BASE) - Gens.BASE) }
             val (mid, _) = Gens.run(State(rules = r), a)
             Gens.run(stateFromJson(mid.toJson()), tail) shouldBe Gens.run(mid, tail)
         }

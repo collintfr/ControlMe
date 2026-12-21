@@ -60,8 +60,11 @@ object Strictness {
         else (0 until Time.DAY_MINUTES).filter { m -> windows.any { m in it } }.toSet()
 
     /** Compares limits day by day over the horizon. Mixed results count as Looser. */
-    fun series(a: (Int) -> Int?, b: (Int) -> Int?, today: Int): Dir =
-        combine((today until today + HORIZON_DAYS).map { limit(a(it), b(it)) })
+    fun series(a: StepDownPlan?, aFixed: Int?, b: StepDownPlan?, bFixed: Int?, today: Int): Dir {
+        val xs = a?.let { StepDown.limits(it, today, HORIZON_DAYS) }
+        val ys = b?.let { StepDown.limits(it, today, HORIZON_DAYS) }
+        return combine((0 until HORIZON_DAYS).map { i -> limit(xs?.get(i) ?: aFixed, ys?.get(i) ?: bFixed) })
+    }
 
     fun pause(a: StepDownPlan?, b: StepDownPlan?): Dir {
         // Pausing makes a plan looser. No pause is strictest; more over-days needed is stricter.
@@ -86,12 +89,8 @@ object Strictness {
         if (groupRank(ra.group) != 2) return Dir.Same
         val x = normalized(ra)
         val y = normalized(rb)
-        fun lim(rules: Rules, r: AppRules): (Int) -> Int? {
-            val plan = rules.appPlans[pkg]
-            return if (plan != null) { d -> StepDown.limitOn(plan, d) } else { _ -> r.dailyLimitMin }
-        }
         val limitDir = if (a.appPlans[pkg] == null && b.appPlans[pkg] == null) limit(x.dailyLimitMin, y.dailyLimitMin)
-        else series(lim(a, x), lim(b, y), today)
+        else series(a.appPlans[pkg], x.dailyLimitMin, b.appPlans[pkg], y.dailyLimitMin, today)
         return combine(
             listOf(
                 limitDir,
@@ -110,11 +109,7 @@ object Strictness {
         val pa = a.totalPlan
         val pb = b.totalPlan
         val lim = if (pa == null && pb == null) limit(a.dailyTotalMin, b.dailyTotalMin)
-        else series(
-            { d -> pa?.let { StepDown.limitOn(it, d) } ?: a.dailyTotalMin },
-            { d -> pb?.let { StepDown.limitOn(it, d) } ?: b.dailyTotalMin },
-            today,
-        )
+        else series(pa, a.dailyTotalMin, pb, b.dailyTotalMin, today)
         return combine(listOf(lim, pause(pa, pb)))
     }
 
