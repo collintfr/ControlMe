@@ -1,0 +1,90 @@
+package app.controlme.ui
+
+import app.controlme.core.Copy
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import app.controlme.core.Edit
+import app.controlme.core.Event
+import app.controlme.engine
+import app.controlme.engine.Protection
+import app.controlme.ui.screens.*
+import app.controlme.ui.theme.ControlMeTheme
+import app.controlme.ui.theme.Palette
+
+sealed interface Route {
+    data object Today : Route
+    data object Apps : Route
+    data object Plan : Route
+    data object Settings : Route
+    data class AppRules(val pkg: String) : Route
+    data class AppPlan(val pkg: String) : Route
+    data object Lockdown : Route
+    data object Setup : Route
+}
+
+/** Sends a rule change. The core decides if it starts now or waits. */
+fun android.content.Context.edit(e: Edit) = engine.send { Event.EditRules(e, it) }
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent { ControlMeTheme { App() } }
+    }
+}
+
+@Composable
+private fun App() {
+    val context = LocalContext.current
+    var protection by remember { mutableStateOf(Protection.status(context)) }
+    LifecycleResumeEffect(Unit) {
+        protection = Protection.status(context)
+        onPauseOrDispose { }
+    }
+    var stack by remember { mutableStateOf(listOf<Route>(if (protection.ready) Route.Today else Route.Setup)) }
+    val go: (Route) -> Unit = { stack = stack + it }
+    val back: () -> Unit = { if (stack.size > 1) stack = stack.dropLast(1) }
+    BackHandler(stack.size > 1, back)
+    val tabs = listOf(Route.Today, Route.Apps, Route.Plan, Route.Settings)
+    val top = stack.last()
+
+    Scaffold(
+        containerColor = Palette.Bg,
+        bottomBar = {
+            if (top in tabs) NavigationBar(containerColor = Palette.Surface) {
+                for ((r, label) in tabs.zip(listOf(Copy.TODAY, Copy.APPS, Copy.PLAN, Copy.SETTINGS))) {
+                    NavigationBarItem(
+                        selected = top == r,
+                        onClick = { stack = listOf(r) },
+                        icon = { Text(label.take(1), fontWeight = FontWeight.Bold) },
+                        label = { Text(label) },
+                    )
+                }
+            }
+        },
+    ) { pad ->
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            when (val r = top) {
+                Route.Today -> TodayScreen(protection, go)
+                Route.Apps -> AppsScreen(go)
+                Route.Plan -> PlanScreen(null, go, back)
+                Route.Settings -> SettingsScreen(protection, go)
+                is Route.AppRules -> AppRulesScreen(r.pkg, go, back)
+                is Route.AppPlan -> PlanScreen(r.pkg, go, back)
+                Route.Lockdown -> LockdownScreen(back)
+                Route.Setup -> SetupScreen(protection, onRefresh = { protection = Protection.status(context) }) { stack = listOf(Route.Today) }
+            }
+        }
+    }
+}

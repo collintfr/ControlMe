@@ -30,13 +30,14 @@ All user-facing strings live in `core/src/main/kotlin/app/controlme/core/Copy.kt
 1. **Property tests first** (Kotest `property`, in `core/src/test/.../property`). Write a rule that must hold for any input, then let the generators find the edge cases.
 2. **Scenario tests second** (`core/src/test/.../scenarios`). Each one is a user story told with the `story { }` DSL. Keep `docs/scenarios.md` in sync with them.
 3. **Unit tests only when needed**, for fixed sample data like a saved GitHub release JSON.
-4. Shell tests (Robolectric, in `app/src/test`) only cover event mapping and storage.
+4. Shell tests (Robolectric, in `app/src/test`) only cover event mapping and storage, plus the screen pictures.
 
 ## Commands
 - Core tests: `./gradlew :core:test`
 - App tests: `./gradlew :app:testDebugUnitTest`
 - Debug APK: `./gradlew :app:assembleDebug` (output: `app/build/outputs/apk/debug/app-debug.apk`)
 - Mockups: `python3 tools/mockups/gen.py docs/mockups`
+- Screen pictures: `./gradlew :app:testDebugUnitTest` also draws each screen to `app/build/screens/`. Compare them with `docs/mockups/` after UI changes.
 
 The Android SDK must be installed. Set `sdk.dir` in `local.properties` (this file isn't committed). The cloud environment's setup script installs it at `/opt/android-sdk`.
 
