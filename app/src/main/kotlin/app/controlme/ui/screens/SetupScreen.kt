@@ -29,7 +29,11 @@ fun SetupScreen(p: Protection.Status, onRefresh: () -> Unit, onDone: () -> Unit)
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
         ScreenTitle(Copy.SET_UP_CONTROLME, Copy.TURN_THESE_ON_SO_CONTROLME)
-        Step(1, Copy.TURN_ON_ACCESSIBILITY, Copy.CONTROLME_USES_IT_TO_SEE, p.accessibility, true) {
+        Step(1, Copy.TURN_ON_ACCESSIBILITY, Copy.CONTROLME_USES_IT_TO_SEE, p.accessibility, true,
+            extra = if (!p.accessibility && Protection.mayRestrictAccessibility) {
+                { RestrictedHelp { Protection.openAppInfo(context) } }
+            } else null,
+        ) {
             Protection.openAccessibility(context)
         }
         Step(2, Copy.TURN_ON_DEVICE_ADMIN, Copy.THIS_STOPS_CONTROLME_FROM_BEING, p.admin, true) {
@@ -52,12 +56,30 @@ fun SetupScreen(p: Protection.Status, onRefresh: () -> Unit, onDone: () -> Unit)
 }
 
 @Composable
-private fun Step(n: Int, title: String, why: String, done: Boolean, required: Boolean, onClick: () -> Unit) {
+private fun Step(
+    n: Int, title: String, why: String, done: Boolean, required: Boolean,
+    extra: (@Composable () -> Unit)? = null, onClick: () -> Unit,
+) {
     CardBox(Modifier.padding(vertical = 6.dp)) {
         Column(Modifier.padding(16.dp)) {
             Text("$n. $title" + if (required) "" else Copy.RECOMMENDED, fontWeight = FontWeight.SemiBold)
             Text(why, color = Palette.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 6.dp))
             if (done) Text(Copy.ON, color = Palette.Ok) else OutlinedButton(onClick) { Text(Copy.TURN_ON) }
+            extra?.invoke()
         }
+    }
+}
+
+/** Help for Android's "Restricted setting" block on Accessibility. */
+@Composable
+private fun RestrictedHelp(openAppInfo: () -> Unit) {
+    Column(Modifier.padding(top = 12.dp)) {
+        HorizontalDivider(color = Palette.Line)
+        Text(Copy.RESTRICTED_TITLE, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
+        Text(Copy.RESTRICTED_WHY, color = Palette.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 4.dp))
+        Copy.RESTRICTED_STEPS.forEachIndexed { i, step ->
+            Text("${i + 1}. $step", color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
+        }
+        TextButton(openAppInfo, contentPadding = PaddingValues(0.dp)) { Text(Copy.OPEN_APP_INFO) }
     }
 }

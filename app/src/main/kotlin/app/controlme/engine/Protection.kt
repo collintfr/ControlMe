@@ -45,6 +45,14 @@ object Protection {
 
     fun openAccessibility(c: Context) = c.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
+    /** ControlMe's App info page, where you allow restricted settings. */
+    fun openAppInfo(c: Context) = c.startActivity(
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${c.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
+
+    /** Android 13 and later block Accessibility for apps installed from outside the Play Store. */
+    val mayRestrictAccessibility: Boolean get() = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
+
     fun adminIntent(c: Context) = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
         .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin(c))
         .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, c.getString(app.controlme.R.string.admin_description))
