@@ -169,13 +169,17 @@ object Core {
         }
         if (s.grants.any { it.until <= at }) s = s.copy(grants = s.grants.filter { it.until > at })
         if (s.breatherPass.values.any { it < at }) s = s.copy(breatherPass = s.breatherPass.filterValues { it >= at })
-        return Limits.settlePlans(s, env, today)
+        s = Limits.settlePlans(s, env, today)
+        // Remember today's limit, so trends can show what it was.
+        val limit = Limits.totalMin(s, today)
+        val limits = (if (limit == null) s.totalLimits - today else s.totalLimits + (today to limit)).filterKeys { it >= oldest }
+        return if (limits == s.totalLimits) s else s.copy(totalLimits = limits)
     }
 
     private fun applyNow(s: State, edit: Edit): State {
         // A reset keeps what you've used, so it can't hand you fresh time or overrides.
         if (edit is Edit.ResetAll) return State(
-            usage = s.usage, opens = s.opens, session = s.session,
+            usage = s.usage, opens = s.opens, totalLimits = s.totalLimits, session = s.session,
             overrideWeek = s.overrideWeek, overridesUsed = s.overridesUsed, nextId = s.nextId,
             lastApp = s.lastApp, lastSeen = s.lastSeen, gaps = s.gaps,
         )

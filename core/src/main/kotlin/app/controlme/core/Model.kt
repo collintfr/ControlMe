@@ -283,6 +283,8 @@ data class State(
     val lastSeen: Long? = null,
     val gaps: List<Gap> = emptyList(),
     val plans: Map<String, PlanRecord> = emptyMap(),
+    /** epoch day -> your daily total limit that day, in minutes. Trends show it, because limits change. */
+    val totalLimits: Map<Int, Int> = emptyMap(),
     /** When you finished the setup walkthrough. Until then, every change starts right away. */
     val setupDoneAt: Long? = null,
     /** Apps installed after setup that aren't in a group yet, oldest first. ControlMe offers to sort them. */

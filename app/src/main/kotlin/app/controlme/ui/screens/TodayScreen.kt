@@ -97,6 +97,14 @@ fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit, startByGroup
                 }
             }
         }
+        item {
+            val c = remember(state.usage, state.rules, Time.day(now, zone)) { Trends.compare(state, engine.env, Time.day(now, zone)) }
+            CardBox(Modifier.padding(vertical = 6.dp), onClick = { go(Route.Trends(null)) }) {
+                Row2(c.nowMs?.let { Copy.perDay(it) } ?: Copy.TRENDS, if (c.nowMs != null) Copy.trendChange(c) else Copy.TRENDS_NOT_YET) {
+                    Text("›", color = Palette.Dim)
+                }
+            }
+        }
         if (t.pending.isNotEmpty()) item { PendingCards(t.pending) }
         item {
             SectionLabel(if (byGroup) Copy.TOP_GROUPS_TODAY else Copy.TOP_APPS_TODAY)

@@ -162,6 +162,22 @@ class ScreenshotTest {
     @Test fun widgetTinyLocked() = widget("44-widget-small-lockdown", 70, 70, medium = false, locked = true)
     @Test fun widgetSmallBig() = widget("45-widget-small-2x2", 150, 150, medium = false)
 
+    private fun history() {
+        val s = ctx.engine.state.value
+        val day = Time.day(ctx.engine.time(), ctx.engine.env.zone)
+        val usage = (0..55).associate { ago ->
+            val wave = listOf(0, 18, -12, 25, -20, 8, 30)[ago % 7]
+            day - ago to mapOf(YT to (60 + ago + wave) * Time.MINUTE, "com.reddit.frontpage" to (30L + ago / 2) * Time.MINUTE,
+                "com.instagram.android" to (if (ago < 8) 25L else 12L) * Time.MINUTE)
+        }
+        val limits = (0..40).associate { day - it to 135 + it / 7 * 10 }
+        ctx.engine.replaceState(s.copy(usage = usage, totalLimits = limits, session = null))
+    }
+    @Test fun trendsDays() { history(); shot("33-trends-days") { TrendsScreen(null, {}, {}) } }
+    @Test fun trendsWeeks() { history(); shot("34-trends-weeks") { TrendsScreen(null, {}, {}, startWeeks = true) } }
+    @Test fun trendsApp() { history(); shot("35-trends-app") { TrendsScreen(YT, {}, {}) } }
+    @Test fun trendsEmpty() { useToday(); shot("36-trends-empty") { TrendsScreen(null, {}, {}) } }
+
     @Test fun bottomMenu() = shot("32-bottom-menu") {
         androidx.compose.foundation.layout.Column { repeat(4) { app.controlme.ui.BottomMenu(it) {} } }
     }

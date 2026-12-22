@@ -36,6 +36,8 @@ sealed interface Route {
     data object Setup : Route
     data object SortNewApps : Route
     data class Group(val id: String) : Route
+    /** Use over time, for every app that counts or for one app. */
+    data class Trends(val pkg: String?) : Route
 }
 
 /** Sends a rule change. The core decides if it starts now or waits. */
@@ -124,6 +126,7 @@ private fun App() {
                 is Route.AppPlan -> PlanScreen(r.pkg, go, back)
                 Route.Lockdown -> LockdownScreen(back)
                 is Route.Group -> GroupScreen(r.id, back, avg)
+                is Route.Trends -> key(r) { TrendsScreen(r.pkg, go, back) }
                 Route.SortNewApps -> SortNewAppsScreen(avg, back)
                 Route.Setup -> SetupScreen(protection, onRefresh = { protection = Protection.status(context) }) { stack = listOf(Route.Today) }
             }
