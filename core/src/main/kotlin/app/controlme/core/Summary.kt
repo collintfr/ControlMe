@@ -1,7 +1,24 @@
 package app.controlme.core
 
 /** What the Today screen and the widgets show. */
-data class AppUse(val pkg: String, val usedMs: Long, val limitMin: Int?, val counts: Boolean, val group: Group, val opens: Int, val maxOpens: Int?)
+data class AppUse(val pkg: String, val usedMs: Long, val limitMin: Int?, val counts: Boolean, val group: Group, val opens: Int, val maxOpens: Int?) {
+    /** False for apps you set to Not counted or Essential. */
+    val tracked: Boolean get() = group != Group.NotCounted && group != Group.Essential
+}
+
+/** Today's use for one group. [id] is null for apps in no group. */
+data class GroupUse(
+    val id: String?,
+    val name: String?,
+    val kind: Group,
+    val usedMs: Long,
+    /** The group's shared daily limit, if it has one. */
+    val limitMin: Int?,
+    /** Time that counts against [limitMin]. */
+    val limitUsedMs: Long,
+    /** The group's apps you used today, most used first. */
+    val apps: List<String>,
+)
 
 data class Today(
     val usedMs: Long,
@@ -39,7 +56,7 @@ object Summary {
             usedMs = Usage.totalMs(s, env, day),
             limitMin = Limits.totalMin(s, day),
             apps = apps,
-            nextStep = s.rules.totalPlan?.let { StepDown.nextStep(it, day, s.plans[Limits.TOTAL_KEY]?.skipped.orEmpty()) },
+            nextStep = s.rules.totalPlan?.let { StepDown.nextStep(it, day, s.plans[Limits.TOTAL_KEY]) },
             lockdownNow = Lockdowns.current(s.rules.lockdown, at, env.zone)?.takeUnless { Gate.hasGrant(s, GrantTarget.Lockdown, at) },
             lockdownNext = Lockdowns.next(s.rules.lockdown, at, env.zone),
             overridesLeft = Core.overridesLeft(s, env, at),
@@ -49,14 +66,26 @@ object Summary {
         )
     }
 
+    /** Adds up [apps] by group, most used first. Apps in no group come last, together. */
+    fun byGroup(rules: Rules, apps: List<AppUse>): List<GroupUse> =
+        apps.groupBy { rules.groupOf(it.pkg)?.first }.map { (id, list) ->
+            val g = id?.let { rules.groups[it] }
+            GroupUse(
+                id = id, name = g?.name, kind = g?.rules?.group ?: Group.Normal,
+                usedMs = list.sumOf { it.usedMs },
+                limitMin = g?.takeIf { it.mode == GroupMode.Shared && it.rules.group == Group.Controlled }?.rules?.dailyLimitMin,
+                limitUsedMs = list.filter { it.tracked }.sumOf { it.usedMs },
+                apps = list.sortedByDescending { it.usedMs }.map { it.pkg },
+            )
+        }.sortedWith(compareBy<GroupUse> { it.id == null }.thenByDescending { it.usedMs })
+
     /** Average daily time in apps that count toward your total, from Android's usage history. */
     fun avgCounted(rules: Rules, env: Env, avgMsPerDay: Map<String, Long>): Long =
         avgMsPerDay.filterKeys { Usage.counts(rules, env, it) }.values.sum()
 
     /** Weekly limits for the plan chart: past weeks and the weeks ahead. */
     fun planWeeks(plan: StepDownPlan, record: PlanRecord?, today: Int, weeks: Int = 8): List<Pair<Int, Int>> {
-        val skipped = record?.skipped.orEmpty()
         val days = listOf(plan.startDay) + StepDown.stepDays(plan, plan.startDay + weeks * 7)
-        return days.take(weeks).map { it to StepDown.limitOn(plan, it, if (it <= today) skipped else skipped.filter { s -> s <= today }.toSet()) }
+        return days.take(weeks).map { it to StepDown.limitOn(plan, it, record) }
     }
 }

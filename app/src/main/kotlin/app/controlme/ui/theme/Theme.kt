@@ -27,6 +27,7 @@ object Palette {
     val WarnBg = Color(0xFF2A2416)
     val Bad = Color(0xFFF2857B)
     val Ok = Color(0xFF7FD3A0)
+    val Info = Color(0xFF63CBDD)
 }
 
 private val scheme = darkColorScheme(

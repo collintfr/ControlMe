@@ -1,11 +1,13 @@
 package app.controlme.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -22,14 +24,26 @@ import app.controlme.ui.cover.CoverActivity
 import app.controlme.ui.cover.CoverRequest
 import app.controlme.ui.theme.Palette
 
+/** How many rows show before "Show all." */
+private const val TOP_ROWS = 5
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit) {
+fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit, startByGroup: Boolean = false) {
     val context = LocalContext.current
     val engine = context.engine
     val state = rememberState()
     val now = rememberNow()
     val zone = engine.env.zone
     val t = remember(state, now) { Summary.today(engine.env, state, now) }
+
+    var byGroup by rememberSaveable { mutableStateOf(startByGroup) }
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    var untracked by rememberSaveable { mutableStateOf(false) }
+    val used = t.apps.filter { untracked || it.tracked }
+    val groups = remember(state.rules, used) { Summary.byGroup(state.rules, used) }
+    val rows = if (byGroup) groups.size else used.size
+    val shown = if (showAll) rows else minOf(rows, TOP_ROWS)
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item { ScreenTitle(Copy.TODAY, Copy.date(Time.day(now, zone))) }
@@ -63,7 +77,8 @@ fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit) {
                 }
             }
             t.nextStep?.let { (day, min) ->
-                Text(Copy.nextStep(day, min), color = Palette.Muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp))
+                val pace = state.rules.totalPlan?.amount == StepAmount.Pace
+                Text(if (pace) Copy.nextStepAtMost(day, min) else Copy.nextStep(day, min), color = Palette.Muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp))
             }
         }
         if (t.gapTodayMs > 0) item { InfoNote(Copy.gap(t.gapTodayMs), Palette.Warn); Spacer(Modifier.height(8.dp)) }
@@ -83,27 +98,22 @@ fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit) {
             }
         }
         if (t.pending.isNotEmpty()) item { PendingCards(t.pending) }
-        item { SectionLabel(Copy.TOP_APPS_TODAY) }
-        if (t.apps.isEmpty()) item { Text(Copy.NO_APP_TIME_YET_TODAY, color = Palette.Muted, modifier = Modifier.padding(8.dp)) }
-        items(t.apps.size.coerceAtMost(8)) { i ->
-            val a = t.apps[i]
-            val label = remember(a.pkg) { context.catalog.label(a.pkg) }
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                AppIcon(a.pkg, 34.dp)
-                Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                    Text(label, fontWeight = FontWeight.SemiBold)
-                    val sub = buildList {
-                        add(Copy.duration(a.usedMs) + (a.limitMin?.let { " of ${Copy.minutes(it.toLong())}" } ?: ""))
-                        a.maxOpens?.let { add(Copy.openedOf(a.opens, it)) }
-                        if (!a.counts) add(Copy.NOT_COUNTED) else if (a.limitMin == null && a.maxOpens == null) add(Copy.NO_LIMIT)
-                    }.joinToString(" · ")
-                    Text(sub, style = MaterialTheme.typography.bodySmall, color = Palette.Muted)
-                }
-                a.limitMin?.let { lim ->
-                    val share = if (lim == 0) 1f else a.usedMs.toFloat() / (lim * Time.MINUTE)
-                    UsageBar(share, if (share >= 0.85f) Palette.Warn else Palette.Accent, Modifier.width(96.dp))
+        item {
+            SectionLabel(if (byGroup) Copy.TOP_GROUPS_TODAY else Copy.TOP_APPS_TODAY)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf(Copy.APPS, Copy.GROUPS).forEachIndexed { i, name ->
+                    SegmentedButton(byGroup == (i == 1), { byGroup = i == 1 }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(name) }
                 }
             }
+            Row(Modifier.fillMaxWidth().clickable { untracked = !untracked }, verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(untracked, { untracked = it })
+                Text(Copy.INCLUDE_UNTRACKED, color = Palette.Muted, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        if (rows == 0) item { Text(Copy.NO_APP_TIME_YET_TODAY, color = Palette.Muted, modifier = Modifier.padding(8.dp)) }
+        items(shown) { i -> if (byGroup) GroupUseRow(groups[i], go) else AppUseRow(used[i], go) }
+        if (rows > TOP_ROWS) item {
+            TextButton({ showAll = !showAll }) { Text(if (showAll) Copy.SHOW_FEWER else Copy.showAll(rows)) }
         }
         item {
             Spacer(Modifier.height(12.dp))
@@ -122,6 +132,54 @@ fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit) {
                 }
             }
             Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun AppUseRow(a: AppUse, go: (Route) -> Unit) {
+    val context = LocalContext.current
+    val label = remember(a.pkg) { context.catalog.label(a.pkg) }
+    val sub = buildList {
+        add(Copy.duration(a.usedMs) + (a.limitMin?.let { " of ${Copy.minutes(it.toLong())}" } ?: ""))
+        a.maxOpens?.let { add(Copy.openedOf(a.opens, it)) }
+        if (!a.counts) add(Copy.NOT_COUNTED) else if (a.limitMin == null && a.maxOpens == null) add(Copy.NO_LIMIT)
+    }.joinToString(" · ")
+    UseRow(label, sub, a.limitMin, a.usedMs, onClick = { go(Route.AppRules(a.pkg)) }) { AppIcon(a.pkg, 34.dp) }
+}
+
+@Composable
+private fun GroupUseRow(g: GroupUse, go: (Route) -> Unit) {
+    val id = g.id
+    val limit = g.limitMin
+    val sub = listOf(
+        if (limit != null) "${Copy.duration(g.limitUsedMs)} of ${Copy.minutes(limit.toLong())}" else Copy.duration(g.usedMs),
+        Copy.appsUsed(g.apps.size),
+    ).joinToString(" · ")
+    UseRow(g.name ?: Copy.NO_GROUP, sub, limit, g.limitUsedMs, onClick = if (id != null) ({ go(Route.Group(id)) }) else null, below = {
+        IconRow(g.apps, 6, 22.dp, Modifier.padding(top = 6.dp))
+    }) { Box(Modifier.width(5.dp).height(52.dp).clip(CircleShape).background(groupColor(g.kind))) }
+}
+
+/** One line of today's use, with a bar when there's a limit. */
+@Composable
+private fun UseRow(
+    title: String, sub: String, limitMin: Int?, usedMs: Long, onClick: (() -> Unit)?,
+    below: @Composable () -> Unit = {}, leading: @Composable () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        leading()
+        Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = Palette.Muted)
+            below()
+        }
+        limitMin?.let { lim ->
+            val share = if (lim == 0) 1f else usedMs.toFloat() / (lim * Time.MINUTE)
+            UsageBar(share, if (share >= 0.85f) Palette.Warn else Palette.Accent, Modifier.width(96.dp))
         }
     }
 }

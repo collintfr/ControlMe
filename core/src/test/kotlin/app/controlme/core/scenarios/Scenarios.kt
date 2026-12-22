@@ -291,6 +291,26 @@ class Scenarios : FunSpec({
         state.newApps shouldBe emptyList()
         state.rules.effective(GAME_B).dailyLimitMin shouldBe 30
     }
+
+    story("15. Match my pace: the limit follows your lighter days down") {
+        rules(Rules(totalPlan = StepDownPlan(startMin = 180, startDay = Story.WEEK0, amount = StepAmount.Pace, floorMin = 60, stepDow = 1)))
+        fun day(day: String, week: Int, minutes: Int) { at("$day 09:00", week); open(CHROME); use(minutes); screenOff() }
+        for (d in listOf("Mon", "Tue", "Wed", "Thu", "Fri")) day(d, 0, 150)
+        for (d in listOf("Sat", "Sun")) day(d, 0, 175)
+
+        at("Mon 08:00", 1); home()
+        today().limitMin shouldBe 150
+        for (d in Story.DAYS) day(d, 1, 149)
+
+        // You used almost all of it every day, so you get the smallest step.
+        at("Mon 08:00", 2); home()
+        today().limitMin shouldBe 145
+        for (d in Story.DAYS) day(d, 2, 30)
+
+        // A very light week can only cut the limit by 20%.
+        at("Mon 08:00", 3); home()
+        today().limitMin shouldBe 116
+    }
 })
 
 

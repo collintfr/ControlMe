@@ -129,7 +129,7 @@ class GroupProps : FunSpec({
             for (grace in listOf(true, false)) {
                 val s0 = Core.step(env, State(rules = r.copy(grace = grace)), Event.SetupFinished(done)).state
                 val s = Core.step(env, s0, Event.EditRules(e, done + after)).state
-                val looser = Strictness.compare(s0.rules, Strictness.apply(s0.rules, e), Time.day(done + after, env.zone)) == Dir.Looser
+                val looser = Strictness.compare(s0.rules, Strictness.apply(s0.rules, e), Time.day(done + after, env.zone), Limits.settlePlans(s0, env, Time.day(done + after, env.zone)).plans) == Dir.Looser
                 (s.pending.isNotEmpty()) shouldBe (!grace && looser)
             }
         }
@@ -139,7 +139,7 @@ class GroupProps : FunSpec({
         checkAll(cfg, Gens.rules, Gens.edit, Arb.long(Core.SETUP_GRACE_MS..3 * Core.SETUP_GRACE_MS)) { r, e, after ->
             val s0 = Core.step(env, State(rules = r), Event.SetupFinished(noon)).state
             val t = noon + after
-            val looser = Strictness.compare(s0.rules, Strictness.apply(s0.rules, e), Time.day(t, env.zone)) == Dir.Looser
+            val looser = Strictness.compare(s0.rules, Strictness.apply(s0.rules, e), Time.day(t, env.zone), Limits.settlePlans(s0, env, Time.day(t, env.zone)).plans) == Dir.Looser
             Core.step(env, s0, Event.EditRules(e, t)).state.pending.isNotEmpty() shouldBe looser
         }
     }

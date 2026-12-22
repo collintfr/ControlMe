@@ -117,7 +117,7 @@ private fun App() {
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (val r = top) {
                 Route.Today -> saved.SaveableStateProvider("today") { TodayScreen(protection, go) }
-                Route.Apps -> saved.SaveableStateProvider("apps") { AppsScreen(go) }
+                Route.Apps -> saved.SaveableStateProvider("apps") { AppsScreen(go, avg) }
                 Route.Plan -> saved.SaveableStateProvider("plan") { PlanScreen(null, go, back) }
                 Route.Settings -> SettingsScreen(protection, go)
                 is Route.AppRules -> AppRulesScreen(r.pkg, go, back)

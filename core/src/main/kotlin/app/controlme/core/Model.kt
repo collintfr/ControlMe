@@ -73,6 +73,10 @@ sealed interface StepAmount {
 
     @Serializable @SerialName("minutes")
     data class Minutes(val min: Int) : StepAmount
+
+    /** Follows your use: the next limit is the time you stayed within on most days last week. See [StepDown.pace]. */
+    @Serializable @SerialName("pace")
+    data object Pace : StepAmount
 }
 
 /** Lowers a limit a little each week until it reaches [floorMin]. */
@@ -249,9 +253,14 @@ data class LastApp(val pkg: String, val leftAt: Long)
 @Serializable
 data class Gap(val from: Long, val to: Long)
 
-/** What you've earned and used. Kept per step-down plan key ("total" or "app:<pkg>"). */
+/** What happened on a plan's step days so far. Kept per step-down plan key ("total" or "app:<pkg>"). */
 @Serializable
-data class PlanRecord(val decidedThrough: Int, val skipped: Set<Int> = emptySet())
+data class PlanRecord(
+    val decidedThrough: Int,
+    val skipped: Set<Int> = emptySet(),
+    /** Step day -> the limit set that day. Only [StepAmount.Pace] plans use it. */
+    val paced: Map<Int, Int> = emptyMap(),
+)
 
 @Serializable
 data class State(

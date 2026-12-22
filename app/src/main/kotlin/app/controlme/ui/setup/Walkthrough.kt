@@ -198,24 +198,8 @@ fun GroupsPage(
         }
     }
     for ((kind, list) in rules.groupsByRule()) {
-    SectionLabel(groupLabel(kind))
-    for ((id, g) in list) {
-        CardBox(Modifier.padding(vertical = 6.dp), onClick = { onOpen(id) }) {
-            Column(Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(g.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    val a = Clusters.groupAvgMs(g, avg)
-                    if (a > 0) Text(Copy.perDay(a), color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
-                    Text("  ›", color = Palette.Dim)
-                }
-                Text(Copy.groupSummary(g.rules, g.mode, g.apps.size), color = Palette.Accent, style = MaterialTheme.typography.bodySmall)
-                Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    g.apps.sortedByDescending { avg[it] ?: 0L }.take(8).forEach { AppIcon(it, 28.dp) }
-                    if (g.apps.size > 8) Text("+${g.apps.size - 8}", color = Palette.Muted, modifier = Modifier.align(Alignment.CenterVertically))
-                }
-            }
-        }
-    }
+        KindHeader(kind, list.size)
+        for ((id, g) in list) GroupCard(g, avg, { onOpen(id) })
     }
     TextButton(onAdd) { Text(Copy.ADD_A_GROUP) }
 
@@ -378,7 +362,7 @@ fun SortOneByOne(
             }
             Text(Copy.PUT_IT_IN, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
             for ((kind, list) in rules.groupsByRule()) {
-                SectionLabel(groupLabel(kind))
+                KindHeader(kind, list.size)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     for ((id, g) in list) FilterChip(now?.first == id, { onPick(pkg, id); next() }, { Text(g.name) })
                 }
@@ -458,7 +442,7 @@ fun GroupPicker(pkg: String, label: String, avgMs: Long?, rules: Rules, onPick: 
         HorizontalDivider(color = Palette.Line)
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
             for ((kind, list) in sections) {
-            item(key = "h$kind") { SectionLabel(groupLabel(kind), Modifier.padding(start = 12.dp, top = 8.dp)) }
+            item(key = "h$kind") { KindHeader(kind, list.size, Modifier.padding(horizontal = 16.dp)) }
             items(list, key = { it.first }) { (id, g) ->
                 Row(Modifier.fillMaxWidth().clickable { onPick(id) }.padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -466,10 +450,7 @@ fun GroupPicker(pkg: String, label: String, avgMs: Long?, rules: Rules, onPick: 
                         Text(g.name, fontWeight = FontWeight.SemiBold)
                         Text(Copy.groupSummary(g.rules, g.mode, g.apps.size), color = Palette.Muted,
                             style = MaterialTheme.typography.bodySmall, maxLines = 2)
-                        if (g.apps.isNotEmpty()) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            g.apps.take(6).forEach { AppIcon(it, 20.dp) }
-                            if (g.apps.size > 6) Text("+${g.apps.size - 6}", color = Palette.Dim, style = MaterialTheme.typography.labelSmall)
-                        }
+                        IconRow(g.apps.toList(), 6, 20.dp, Modifier.padding(top = 6.dp))
                     }
                     if (now == id) Text("✓", color = Palette.Accent, style = MaterialTheme.typography.titleMedium)
                     else Text("›", color = Palette.Dim)

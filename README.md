@@ -9,6 +9,7 @@ ControlMe helps you use your phone less. Unlike Android's Digital Wellbeing, it 
 - **Sort one by one:** In setup, or whenever you install a new app, ControlMe shows each app on its own so you can pick its group or make a new one.
 - **Start over:** Settings can reset everything and open setup again. Like any looser change, it waits unless you're in the grace period.
 - **App groups:** Give a whole group one set of rules. Each group's limit can be shared by all its apps, or apply to each app. An app's own rules replace its group's rules.
+- **Today's use:** See your top apps or top groups. Apps you set to Not counted or Essential stay hidden until you tick a box.
 - **Banned apps:** ControlMe blocks them and asks you to uninstall them.
 - **Controlled apps:** For each app, you choose any of these rules: a daily limit, a wait before opening, allowed times, a limit on opens per day, or an override for every open.
 - **Daily total:** One limit for all the apps that count. You choose which apps don't count.
@@ -16,7 +17,7 @@ ControlMe helps you use your phone less. Unlike Android's Digital Wellbeing, it 
 - **Break reminders:** A nudge after you've used an app for a set time.
 - **Sleep lockdown:** On a schedule, only essential apps open.
 - **Overrides:** Earn more time by writing a 150-word reason, stopping a slider on a number, or tapping numbers in order. You get a weekly budget.
-- **Step-down plan:** ControlMe lowers your limits a little each week.
+- **Step-down plan:** ControlMe lowers your limits a little each week. You choose how: by a percent, by a fixed number of minutes (with a finish date if you like), or matched to how much you used last week. See [what the research says](docs/step-down-research.md).
 - **Rules you loosen wait** to start. You choose the wait, from 15 minutes to 24 hours. Rules you tighten start right away. For 24 hours after setup, every change starts right away, unless you turn that grace period off.
 - **Widgets** and an **updater** that checks this repo's GitHub Releases.
 
