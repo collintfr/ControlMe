@@ -32,6 +32,8 @@ data class Today(
     val gapTodayMs: Long,
     val pending: List<PendingChange>,
 ) {
+    /** Apps to list by default. Leaves out apps you set to Not counted or Essential. */
+    val trackedApps: List<AppUse> get() = apps.filter { it.tracked }
     val leftMs: Long? get() = limitMin?.let { maxOf(0L, it * Time.MINUTE - usedMs) }
     val share: Float get() = limitMin?.let { if (it == 0) 1f else (usedMs.toFloat() / (it * Time.MINUTE)).coerceIn(0f, 1f) } ?: 0f
 }

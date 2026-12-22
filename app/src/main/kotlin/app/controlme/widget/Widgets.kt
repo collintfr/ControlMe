@@ -121,7 +121,7 @@ class MediumWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val t = Widgets.today(context)
         val zone = context.engine.env.zone
-        val apps = t.apps.take(MAX_APPS)
+        val apps = t.trackedApps.take(MAX_APPS)
         val labels = apps.associate { it.pkg to context.catalog.label(it.pkg) }
         provideContent { Medium(t, apps, labels, zone) }
     }
