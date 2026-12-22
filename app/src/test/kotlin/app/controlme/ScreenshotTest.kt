@@ -136,5 +136,22 @@ class ScreenshotTest {
     @Test fun banned() = shot("14-banned") {
         CoverScreen(CoverRequest.Block("com.zhiliaoapp.musically", BlockReason.Banned, null, 2, false), {}, {})
     }
-    @Test fun setup() = shot("15-setup") { SetupScreen(ready.copy(admin = false), {}, {}) }
+    @Test fun setup() = shot("15-setup") { SetupScreen(ready.copy(accessibility = false, admin = false), {}, {}) }
+
+    /** The launcher icon, then the themed (monochrome) icon in 2 launcher tints. */
+    @Test fun icons() {
+        val size = 216
+        val bmp = Bitmap.createBitmap(size * 3, size, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        fun layer(id: Int, x: Int, bg: Int, tint: Int?) {
+            c.save(); c.clipRect(x, 0, x + size, size); c.drawColor(bg)
+            val d = androidx.core.content.ContextCompat.getDrawable(ctx, id)!!.mutate()
+            if (tint != null) d.setTint(tint)
+            d.setBounds(x, 0, x + size, size); d.draw(c); c.restore()
+        }
+        layer(R.drawable.ic_launcher_fg, 0, 0xFF0E1014.toInt(), null)
+        layer(R.drawable.ic_launcher_mono, size, 0xFFDCE3F5.toInt(), 0xFF2E3B5B.toInt())
+        layer(R.drawable.ic_launcher_mono, size * 2, 0xFF2E3B5B.toInt(), 0xFFDCE3F5.toInt())
+        File(out, "16-icons.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
 }

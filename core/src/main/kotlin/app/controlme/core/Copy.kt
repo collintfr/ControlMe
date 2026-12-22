@@ -358,4 +358,14 @@ object Copy {
     const val OPEN_CONTROLME_AND_GO_TO = "Open ControlMe and go to Settings to update."
     const val WIDGET_LEFT = "left"
     const val WIDGET_TODAY = "today"
+
+    // Setup: Android 13+ blocks Accessibility for apps from outside the Play Store
+    const val RESTRICTED_TITLE = "Does Android say \"Restricted setting\"?"
+    const val RESTRICTED_WHY = "Android blocks this for apps you didn't get from the Play Store. To allow it:"
+    val RESTRICTED_STEPS = listOf(
+        "Tap Open App info below.",
+        "Tap ⋮ in the top right, then Allow restricted settings.",
+        "Come back here and tap Turn on again.",
+    )
+    const val OPEN_APP_INFO = "Open App info"
 }
