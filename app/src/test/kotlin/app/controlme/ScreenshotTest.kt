@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.glance.appwidget.compose
 import androidx.test.core.app.ApplicationProvider
 import app.controlme.core.*
 import app.controlme.engine.Protection
@@ -132,6 +133,35 @@ class ScreenshotTest {
     }
     @Test fun todayGroups() = todayShot("01b-today-groups") { Tall { TodayScreen(ready, {}, startByGroup = true) } }
     @Test fun todayApps() = todayShot("01c-today-apps") { Tall { TodayScreen(ready, {}) } }
+    /** Draws a widget at [w] x [h] dp, the way a launcher would. */
+    private fun widget(name: String, w: Int, h: Int, medium: Boolean, locked: Boolean = false) {
+        useToday()
+        val s = ctx.engine.state.value
+        val m = Time.minuteOfDay(ctx.engine.time(), ctx.engine.env.zone)
+        // Lockdown is either on now, or hours away, at any time of day.
+        val from = Math.floorMod(m + if (locked) -60 else 300, Time.DAY_MINUTES)
+        ctx.engine.replaceState(s.copy(rules = s.rules.copy(lockdown = Lockdown(true, window = TimeWindow(from, (from + 120) % Time.DAY_MINUTES)))))
+        val size = androidx.compose.ui.unit.DpSize(w.dp, h.dp)
+        val g = if (medium) app.controlme.widget.MediumWidget() else app.controlme.widget.SmallWidget()
+        val views = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.Default) { g.compose(ctx, size = size) }
+        val d = ctx.resources.displayMetrics.density
+        // Android only fills a widget's list inside a widget host.
+        val host = android.appwidget.AppWidgetHostView(compose.activity)
+        compose.activity.setContentView(host)
+        val v = views.apply(compose.activity, host)
+        host.addView(v, android.widget.FrameLayout.LayoutParams((w * d).toInt(), (h * d).toInt()))
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val bmp = Bitmap.createBitmap((w * d).toInt(), (h * d).toInt(), Bitmap.Config.ARGB_8888)
+        v.draw(android.graphics.Canvas(bmp))
+        File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+    @Test fun widgetWide() = widget("40-widget-wide", 330, 70, medium = true)
+    @Test fun widgetWideLocked() = widget("41-widget-wide-lockdown", 330, 70, medium = true, locked = true)
+    @Test fun widgetWideTall() = widget("42-widget-wide-tall", 330, 170, medium = true)
+    @Test fun widgetTiny() = widget("43-widget-small", 70, 70, medium = false)
+    @Test fun widgetTinyLocked() = widget("44-widget-small-lockdown", 70, 70, medium = false, locked = true)
+    @Test fun widgetSmallBig() = widget("45-widget-small-2x2", 150, 150, medium = false)
+
     @Test fun bottomMenu() = shot("32-bottom-menu") {
         androidx.compose.foundation.layout.Column { repeat(4) { app.controlme.ui.BottomMenu(it) {} } }
     }
