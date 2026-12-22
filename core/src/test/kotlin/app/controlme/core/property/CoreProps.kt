@@ -154,4 +154,5 @@ private fun Event.shift(by: Long): Event = when (this) {
     is Event.SetupFinished -> copy(at = at + by)
     is Event.PackageRemoved -> copy(at = at + by)
     is Event.NewAppsSorted -> copy(at = at + by)
+    is Event.FeedSeen -> copy(at = at + by)
 }

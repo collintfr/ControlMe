@@ -9,13 +9,21 @@ import android.os.PowerManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import app.controlme.catalog
+import app.controlme.core.Effect
 import app.controlme.core.Event
+import app.controlme.core.Feed
+import app.controlme.core.Feeds
 import app.controlme.core.GuardPatterns
 import app.controlme.core.Group
 import app.controlme.core.Page
 import app.controlme.engine
+import com.scrolless.app.FeedOnScreen
+import com.scrolless.app.ScreenWatcher
+import com.scrolless.app.TimerReading
+import com.scrolless.app.ui.overlay.TimerPosition
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,11 +44,13 @@ class GuardService : AccessibilityService() {
     private var lastGuardCheck = 0L
     private var lastPage: Page? = null
     private var lastPageAt = 0L
+    private var feeds: ScreenWatcher? = null
+    private var lastToastAt = 0L
 
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             when (i.action) {
-                Intent.ACTION_SCREEN_OFF -> { engine.send { Event.ScreenOff(it) }; stopTicker() }
+                Intent.ACTION_SCREEN_OFF -> { engine.send { Event.ScreenOff(it) }; feeds?.leave(); stopTicker() }
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
                     startTicker()
                     rootInActiveWindow?.packageName?.toString()?.let { p -> engine.send { Event.Foreground(p, it) } }
@@ -71,6 +81,10 @@ class GuardService : AccessibilityService() {
             .getOrDefault(emptySet())
         engine.refreshEnv()
         engine.send { Event.ServiceStarted(it) }
+        feeds?.stop()
+        feeds = ScreenWatcher(this, SavedTimerPosition(this)) { f ->
+            engine.send { Event.FeedSeen(f?.let { Feed.valueOf(it.app.name) }, it, f?.isStory == true, f?.sentByDm == true) }
+        }
         // These are system broadcasts; the system can send them to a receiver that isn't exported.
         ContextCompat.registerReceiver(this, screen, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT)
@@ -94,6 +108,7 @@ class GuardService : AccessibilityService() {
     private fun stopTicker() { ticker?.cancel(); ticker = null }
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
+        watchFeeds(e)
         val pkg = e.packageName?.toString() ?: return
         WindowMapper.foreground(e.eventType, pkg, e.className?.toString(), keyboards)?.let { p ->
             engine.send { Event.Foreground(p, it) }
@@ -102,6 +117,39 @@ class GuardService : AccessibilityService() {
             checkGuarded(pkg)
         }
     }
+
+    private fun watchFeeds(e: AccessibilityEvent) {
+        val watcher = feeds ?: return
+        val feed = e.packageName?.toString()?.let(Feed::of) ?: watcher.current?.let { Feed.valueOf(it.app.name) }
+        if (feed != null && !Feeds.watching(engine.state.value.rules, feed)) {
+            if (watcher.current != null) watcher.leave()
+        } else watcher.onAccessibilityEvent(e)
+    }
+
+    /** Closes the feed. If that means going back, a short message says why. */
+    fun blockFeed(e: Effect.BlockFeed, title: String, body: String) {
+        val watcher = feeds ?: return
+        val now = watcher.current?.takeIf { it.isFor(e.feed, e.story, e.message) } ?: return
+        val wentBack = watcher.block(now, title, body)
+        val at = System.currentTimeMillis()
+        if (wentBack && at - lastToastAt > TOAST_GAP_MS) {
+            lastToastAt = at
+            Toast.makeText(this, "$title $body", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun allowFeed(e: Effect.AllowFeed) {
+        val watcher = feeds ?: return
+        val now = watcher.current?.takeIf { it.isFor(e.feed, e.story, e.message) } ?: return
+        val reading = e.timer?.let { t ->
+            val length = t.lengthMs
+            if (length == null) TimerReading.Today(t.usedMs) else TimerReading.Interval(t.startedAt, t.usedMs, length)
+        }
+        watcher.allow(now, e.checkInMs, reading)
+    }
+
+    private fun FeedOnScreen.isFor(feed: Feed, story: Boolean, message: Boolean) =
+        app.name == feed.name && isStory == story && sentByDm == message
 
     private fun checkGuarded(pkg: String) {
         val now = System.currentTimeMillis()
@@ -129,6 +177,7 @@ class GuardService : AccessibilityService() {
 
     override fun onDestroy() {
         instance = null
+        feeds?.stop()
         runCatching { unregisterReceiver(screen) }
         runCatching { unregisterReceiver(packages) }
         scope.cancel()
@@ -137,9 +186,18 @@ class GuardService : AccessibilityService() {
 
     companion object {
         const val TICK_MS = 30_000L
+        const val TOAST_GAP_MS = 4_000L
 
         @Volatile
         var instance: GuardService? = null
             private set
     }
+}
+
+/** Keeps the floating timer where you dragged it. */
+private class SavedTimerPosition(context: Context) : TimerPosition {
+    private val prefs = context.getSharedPreferences("feed_timer", Context.MODE_PRIVATE)
+    override val x get() = prefs.getInt("x", 0)
+    override val y get() = prefs.getInt("y", 100)
+    override fun save(x: Int, y: Int) = prefs.edit().putInt("x", x).putInt("y", y).apply()
 }

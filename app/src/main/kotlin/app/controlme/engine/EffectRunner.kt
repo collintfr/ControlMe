@@ -56,6 +56,8 @@ class EffectRunner(private val context: Context, private val engine: Engine, pri
                 Copy.blockTitle(e.reason, catalog.label(e.pkg), limit, st.rules.groupOf(e.pkg)?.second?.name) to
                     Copy.blockBody(e.reason, e.opensAgainAt, zone)
             }
+            is Effect.BlockFeed -> GuardService.instance?.blockFeed(e, Copy.feedBlockTitle(e.feed, e.story), Copy.feedBlockBody(e.block, zone))
+            is Effect.AllowFeed -> GuardService.instance?.allowFeed(e)
             is Effect.Guard -> cover(CoverRequest.Guard(e.overridesLeft, e.canOverride)) { Copy.GUARD_FALLBACK_TITLE to Copy.GUARD_FALLBACK_BODY }
             is Effect.Launch -> context.packageManager.getLaunchIntentForPackage(e.pkg)?.let {
                 context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

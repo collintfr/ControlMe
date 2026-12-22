@@ -145,6 +145,7 @@ object Strictness {
             yield(higher(a.loosenDelayMin, b.loosenDelayMin))
             yield(flag(!a.grace, !b.grace))
             yield(flag(a.guardSettings, b.guardSettings))
+            for (f in Feed.entries + null) yield(Feeds.compare(Feeds.rules(a, f), Feeds.rules(b, f)))
         }.asIterable(),
     )
 
@@ -164,6 +165,12 @@ object Strictness {
             r.copy(groups = if (g == null) others else others + (e.id to g))
         }
         is Edit.SetGuard -> r.copy(guardSettings = e.on)
+        is Edit.SetFeed -> when {
+            e.feed == null -> r.copy(allFeeds = e.rules)
+            e.rules == FeedRules() -> r.copy(feeds = r.feeds - e.feed)
+            else -> r.copy(feeds = r.feeds + (e.feed to e.rules))
+        }
+        is Edit.SetFeedTimer -> r.copy(feedTimer = e.on)
         is Edit.ResetAll -> Rules()
     }
 }

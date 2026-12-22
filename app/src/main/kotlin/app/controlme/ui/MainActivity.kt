@@ -36,6 +36,10 @@ sealed interface Route {
     data object Setup : Route
     data object SortNewApps : Route
     data class Group(val id: String) : Route
+    /** Every part of an app that ControlMe can block. */
+    data object Parts : Route
+    /** Rules for one feed, or for all feeds if [feed] is null. */
+    data class Part(val feed: app.controlme.core.Feed?) : Route
     /** Use over time, for every app that counts or for one app. */
     data class Trends(val pkg: String?) : Route
 }
@@ -127,6 +131,8 @@ private fun App() {
                 Route.Lockdown -> LockdownScreen(back)
                 is Route.Group -> GroupScreen(r.id, back, avg)
                 is Route.Trends -> key(r) { TrendsScreen(r.pkg, go, back) }
+                Route.Parts -> PartsScreen(go, back)
+                is Route.Part -> FeedScreen(r.feed, back)
                 Route.SortNewApps -> SortNewAppsScreen(avg, back)
                 Route.Setup -> SetupScreen(protection, onRefresh = { protection = Protection.status(context) }) { stack = listOf(Route.Today) }
             }

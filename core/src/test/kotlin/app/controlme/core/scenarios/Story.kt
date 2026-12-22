@@ -47,6 +47,21 @@ class Story(val zone: ZoneId = ZoneId.of("America/Chicago")) {
 
     fun open(pkg: String) { effects = send(Event.Foreground(pkg, now)) }
     fun home() = open(LAUNCHER)
+    /** Opens a feed inside the app that's open. */
+    fun openFeed(feed: Feed, story: Boolean = false, message: Boolean = false) { effects = send(Event.FeedSeen(feed, now, story, message)) }
+    fun leaveFeed() { effects = send(Event.FeedSeen(null, now)) }
+
+    /** Watches a feed for [minutes], with the checks the phone would make. Stops early if ControlMe closes it. */
+    fun watch(feed: Feed, minutes: Int, story: Boolean = false, message: Boolean = false) {
+        val end = now + minutes * Time.MINUTE
+        openFeed(feed, story, message)
+        while (now < end) {
+            val next = effects.filterIsInstance<Effect.AllowFeed>().singleOrNull() ?: return
+            now = minOf(end, now + maxOf(1000L, next.checkInMs))
+            openFeed(feed, story, message)
+        }
+    }
+    val feedBlock get() = effects.filterIsInstance<Effect.BlockFeed>().singleOrNull()?.block
     fun screenOff() { effects = send(Event.ScreenOff(now)) }
     fun installed(pkg: String) { effects = send(Event.PackageAdded(pkg, now)) }
     fun page(p: Page) { effects = send(Event.GuardedPage(p, now)) }
@@ -107,6 +122,7 @@ const val REDDIT = "com.reddit.frontpage"
 const val INSTAGRAM = "com.instagram.android"
 const val TIKTOK = "com.zhiliaoapp.musically"
 const val MESSAGES = "com.google.android.apps.messaging"
+const val SNAPCHAT = "com.snapchat.android"
 const val MAPS = "com.google.android.apps.maps"
 const val CHROME = "com.android.chrome"
 const val GAME_A = "com.example.games.puzzle"

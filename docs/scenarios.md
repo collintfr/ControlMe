@@ -50,3 +50,12 @@ Your daily total starts at 3h, and your plan matches your pace down to 1h. In we
 
 ## 16. Trends
 Your daily total is 3h. You install ControlMe on a Sunday. The next week you use YouTube for 1h 30m and Reddit for 30 minutes each day. On that Sunday you lower your total to 2h 30m. The week after, you use YouTube for 1h a day and Reddit for 30 minutes. On Monday, Trends shows an average of 1h 30m a day, down 30m from the week before. YouTube is the only app listed as changed. The chart still shows the 3h limit on the older days. Your first Sunday isn't in the averages, because it may be a partial day.
+
+## 17. Parts of apps
+You block Spotlight. At 6:00 PM you open Snapchat, and it works as usual. When you open Spotlight, ControlMe closes it. Stories still play, because you didn't include them. You take the block off, but that change waits. You earn an override for 10 minutes. Spotlight opens, and ControlMe closes it again at 6:15 PM.
+
+## 18. One limit for every feed
+You set 20 minutes a day for all feeds together, and allow videos people send you. At noon you watch Shorts for 12 minutes, then open Reels. After 8 more minutes, ControlMe closes Reels. Instagram stays open, and a Reel your friend sent you still plays. The next morning, Reels opens again.
+
+## 19. Time per interval
+You allow 5 minutes of Shorts in every hour, and none from 10:00 PM to 7:00 AM. You start watching at 8:00 PM. After 5 minutes, ControlMe closes Shorts and says it opens again at 9:00 PM. At 9:00 PM it opens. At 10:00 PM it's closed until 7:00 AM.

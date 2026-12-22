@@ -30,6 +30,9 @@ sealed interface Event {
     /** ControlMe's service started, after a restart or a crash. */
     data class ServiceStarted(override val at: Long) : Event
 
+    /** A feed is on screen, or [feed] is null because it's gone. Sent again now and then while it stays. */
+    data class FeedSeen(val feed: Feed?, override val at: Long, val story: Boolean = false, val message: Boolean = false) : Event
+
     /** You finished the setup walkthrough. From now on, looser changes wait (after the grace period). */
     data class SetupFinished(override val at: Long) : Event
 }
@@ -45,6 +48,7 @@ sealed interface OverrideTarget {
     @Serializable data class App(val pkg: String) : OverrideTarget
     @Serializable data object Lockdown : OverrideTarget
     @Serializable data object Settings : OverrideTarget
+    @Serializable data class FeedPart(val feed: Feed) : OverrideTarget
     @Serializable data class Pending(val id: Long) : OverrideTarget
 }
 
@@ -59,6 +63,10 @@ sealed interface Effect {
         val canOverride: Boolean,
     ) : Effect
     data class Guard(val overridesLeft: Int?, val canOverride: Boolean) : Effect
+    /** Close the feed, but leave the rest of the app open. */
+    data class BlockFeed(val feed: Feed, val story: Boolean, val message: Boolean, val block: FeedBlock) : Effect
+    /** Let the feed play, and ask again within [checkInMs]. */
+    data class AllowFeed(val feed: Feed, val story: Boolean, val message: Boolean, val checkInMs: Long, val timer: FeedTimer?) : Effect
     data class BreakReminder(val pkg: String, val minutes: Int) : Effect
     data class LockdownSoon(val startsAt: Long) : Effect
     data class LockdownStarted(val endsAt: Long) : Effect
@@ -88,6 +96,9 @@ object Core {
     const val GAP_REPORT_MS = 2 * Time.MINUTE
 
     const val KEEP_DAYS = 60
+
+    /** While a feed plays, ControlMe checks it at least this often. */
+    const val FEED_CHECK_MS = 10_000L
 
     /** After setup, changes start right away for this long, if the grace period is on. */
     const val SETUP_GRACE_MS = 24 * Time.HOUR
@@ -121,7 +132,7 @@ object Core {
     fun step(env: Env, state: State, event: Event): Decision {
         val at = event.at
         var s = state
-        if (event is Event.ServiceStarted) s = restart(s, at)
+        if (event is Event.ServiceStarted) s = restart(s.copy(feedSession = null), at)
         s = housekeeping(env, s, at)
         var d = handle(env, s, event)
         // When your lockdown times change, or setup ends, an old lockdown notice may be wrong.
@@ -162,11 +173,13 @@ object Core {
                 s = s.copy(usage = usage, session = cur.copy(countedUntil = at))
             }
         }
+        s = Feeds.count(env, s, at)
         // Drop old data.
         val oldest = today - KEEP_DAYS
         if (s.usage.keys.any { it < oldest } || s.opens.keys.any { it < oldest }) {
             s = s.copy(usage = s.usage.filterKeys { it >= oldest }, opens = s.opens.filterKeys { it >= oldest })
         }
+        if (s.feedUse.keys.any { it < oldest }) s = s.copy(feedUse = s.feedUse.filterKeys { it >= oldest })
         if (s.grants.any { it.until <= at }) s = s.copy(grants = s.grants.filter { it.until > at })
         if (s.breatherPass.values.any { it < at }) s = s.copy(breatherPass = s.breatherPass.filterValues { it >= at })
         s = Limits.settlePlans(s, env, today)
@@ -182,6 +195,7 @@ object Core {
             usage = s.usage, opens = s.opens, totalLimits = s.totalLimits, session = s.session,
             overrideWeek = s.overrideWeek, overridesUsed = s.overridesUsed, nextId = s.nextId,
             lastApp = s.lastApp, lastSeen = s.lastSeen, gaps = s.gaps,
+            feedUse = s.feedUse, feedIntervals = s.feedIntervals, feedSession = s.feedSession,
         )
         val rules = Strictness.apply(s.rules, edit)
         val plans = when (edit) {
@@ -204,7 +218,7 @@ object Core {
         is Event.Foreground -> foreground(env, s, e.pkg, e.at)
         is Event.Tick -> tick(env, s, e.at)
         is Event.ScreenOff -> Decision(
-            s.copy(session = null, lastApp = s.session?.let { LastApp(it.pkg, e.at) } ?: s.lastApp),
+            s.copy(session = null, feedSession = null, lastApp = s.session?.let { LastApp(it.pkg, e.at) } ?: s.lastApp),
             listOf(Effect.RefreshWidget),
         )
         is Event.PackageAdded -> {
@@ -236,10 +250,24 @@ object Core {
         is Event.EditRules -> edit(env, s, e)
         is Event.CancelPending -> Decision(s.copy(pending = s.pending.filterNot { it.id == e.id }), listOf(Effect.RefreshWidget))
         is Event.ServiceStarted -> Decision(s)
+        is Event.FeedSeen -> feedSeen(env, s, e)
         is Event.SetupFinished -> Decision(if (s.setupDoneAt == null) s.copy(setupDoneAt = e.at) else s, listOf(Effect.RefreshWidget))
     }
 
-    private fun foreground(env: Env, s: State, pkg: String, at: Long): Decision {
+    private fun feedSeen(env: Env, s: State, e: Event.FeedSeen): Decision {
+        val feed = e.feed ?: return Decision(s.copy(feedSession = null))
+        val block = Feeds.check(env, s, feed, e.story, e.message, e.at)
+        if (block != null) return Decision(s.copy(feedSession = null), listOf(Effect.BlockFeed(feed, e.story, e.message, block)))
+        val left = Feeds.leftMs(env, s, feed, e.story, e.message, e.at)
+        return Decision(
+            s.copy(feedSession = FeedSession(feed, e.story, e.message, e.at)),
+            listOf(Effect.AllowFeed(feed, e.story, e.message, minOf(left ?: FEED_CHECK_MS, FEED_CHECK_MS), Feeds.timer(env, s, feed, e.story, e.message, e.at))),
+        )
+    }
+
+    private fun foreground(env: Env, s0: State, pkg: String, at: Long): Decision {
+        // Opening another app ends the feed, even if the notice that it's gone hasn't come yet.
+        val s = if (s0.feedSession != null && pkg !in s0.feedSession.feed.packages) s0.copy(feedSession = null) else s0
         val cur = s.session
         if (cur?.pkg == pkg) return tick(env, s, at)
         val lastApp = cur?.let { LastApp(it.pkg, at) } ?: s.lastApp
@@ -326,6 +354,7 @@ object Core {
                 Decision(s.copy(grants = s.grants + Grant(GrantTarget.Lockdown, minOf(until, end))), listOf(Effect.RefreshWidget))
             }
             OverrideTarget.Settings -> Decision(s.copy(grants = s.grants + Grant(GrantTarget.Settings, until)))
+            is OverrideTarget.FeedPart -> Decision(s.copy(grants = s.grants + Grant(GrantTarget.FeedPart(t.feed), until)))
             is OverrideTarget.Pending -> {
                 val p = s.pending.firstOrNull { it.id == t.id } ?: return Decision(s0)
                 Decision(applyNow(s, p.edit).copy(pending = s.pending - p), listOf(Effect.RefreshWidget))

@@ -65,6 +65,9 @@ fun SettingsScreen(protection: Protection.Status, go: (Route) -> Unit) {
             Row2(Copy.SLEEP_LOCKDOWN, if (r.lockdown.enabled) Copy.span(r.lockdown.window.start, r.lockdown.window.end) else Copy.OFF, Palette.Accent,
                 onClick = { go(Route.Lockdown) })
             LineDivider()
+            val parts = Feed.entries.count { Feeds.rules(r, it).active } + if (r.allFeeds.active) 1 else 0
+            Row2(Copy.PARTS, if (parts == 0) Copy.OFF else Copy.ruleCount(parts), Palette.Accent, onClick = { go(Route.Parts) })
+            LineDivider()
             val essential = (r.apps.keys + r.groups.values.flatMap { it.apps }).count { r.effective(it).group == Group.Essential }
             Row2(Copy.ESSENTIAL_APPS, Copy.appCount(essential), Palette.Accent, onClick = { go(Route.Lockdown) })
         }
@@ -123,6 +126,7 @@ fun SettingsScreen(protection: Protection.Status, go: (Route) -> Unit) {
         CardBox {
             Row2(Copy.RESET_TITLE, Copy.RESET_SUB, onClick = { resetting = true }) { Text("›", color = Palette.Dim) }
         }
+        Text(Copy.LICENSE, color = Palette.Dim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp))
         Spacer(Modifier.height(24.dp))
     }
 

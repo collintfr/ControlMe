@@ -52,7 +52,7 @@ class ScreenshotTest {
     private val apps = mapOf(
         "com.google.android.youtube" to "YouTube", "com.reddit.frontpage" to "Reddit", "com.instagram.android" to "Instagram",
         "com.android.chrome" to "Chrome", "com.google.android.apps.messaging" to "Messages", "com.google.android.apps.maps" to "Maps",
-        "com.zhiliaoapp.musically" to "TikTok", "com.android.camera" to "Camera",
+        "com.zhiliaoapp.musically" to "TikTok", "com.android.camera" to "Camera", "com.snapchat.android" to "Snapchat",
     )
     private val YT = "com.google.android.youtube"
 
@@ -157,6 +157,8 @@ class ScreenshotTest {
     }
     @Test fun widgetWide() = widget("40-widget-wide", 330, 70, medium = true)
     @Test fun widgetWideLocked() = widget("41-widget-wide-lockdown", 330, 70, medium = true, locked = true)
+    /** A tall phone's single row: the card stays as short as the ring. */
+    @Test fun widgetWideTallRow() = widget("46-widget-wide-tall-row", 330, 120, medium = true)
     @Test fun widgetWideTall() = widget("42-widget-wide-tall", 330, 170, medium = true)
     @Test fun widgetTiny() = widget("43-widget-small", 70, 70, medium = false)
     @Test fun widgetTinyLocked() = widget("44-widget-small-lockdown", 70, 70, medium = false, locked = true)
@@ -234,6 +236,26 @@ class ScreenshotTest {
         app.controlme.ui.setup.GroupsPage(sample, rememberApps(), avg, onOpen = {}, onAdd = {}) { _, _ -> }
     })
     @Test fun wGroup() = shot("23-group") { GroupScreen("social", {}, avg) }
+    private fun withFeeds() {
+        val s = ctx.engine.state.value
+        val day = Time.day(ctx.engine.time(), ctx.engine.env.zone)
+        ctx.engine.replaceState(s.copy(
+            rules = s.rules.copy(feeds = mapOf(
+                Feed.SNAPCHAT to FeedRules(blocked = true),
+                Feed.SHORTS to FeedRules(dailyLimitMin = 15, interval = FeedInterval(5, 60), blockedTimes = listOf(TimeWindow(22 * 60, 7 * 60))),
+            )),
+            feedUse = mapOf(day to mapOf("SHORTS" to 9 * Time.MINUTE)),
+        ))
+    }
+    @Test fun parts() { withFeeds(); shot("50-parts") { PartsScreen({}, {}) } }
+    @Test fun partSnapchat() { withFeeds(); shot("51-part-spotlight") { FeedScreen(Feed.SNAPCHAT) {} } }
+    @Test fun partShorts() { withFeeds(); shot("52-part-shorts") { FeedScreen(Feed.SHORTS) {} } }
+    @Test fun partInApp() { withFeeds(); shot("53-app-with-part") { AppRulesScreen("com.snapchat.android", {}, {}) } }
+    @Test fun partMarks() { withFeeds(); shot("54-apps-marks") { AppsScreen({}, avg, startView = 1) } }
+    @Test fun wParts() = shot("55-setup-parts", page {
+        ScreenTitle(Copy.PARTS_TITLE, Copy.PARTS_SUB)
+        PartsList(sample, rememberApps(), {}) {}
+    })
     @Test fun wTotal() = shot("24-setup-total", page {
         app.controlme.ui.setup.TotalPage(sample.copy(totalPlan = null, dailyTotalMin = 120), 190) { _, _ -> }
     })
