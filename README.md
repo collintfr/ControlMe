@@ -13,6 +13,7 @@ ControlMe helps you use your phone less. Unlike Android's Digital Wellbeing, it 
 - **Trends:** See your use by day or by week, next to the limit you had then. ControlMe compares your last 7 days with the week before and shows which apps changed most.
 - **Banned apps:** ControlMe blocks them and asks you to uninstall them.
 - **Controlled apps:** For each app, you choose any of these rules: a daily limit, a wait before opening, allowed times, a limit on opens per day, or an override for every open.
+- **Parts of apps:** Block Shorts, Reels, TikTok videos, Spotlight, or Stories, and keep the rest of the app. You can also set a daily limit, a few minutes in every hour, or times when a feed is closed. One set of rules can cover every feed together. An app update can break this until ControlMe catches up.
 - **Daily total:** One limit for all the apps that count. You choose which apps don't count.
 - **Take a breath:** Wait a few seconds before a controlled app opens.
 - **Break reminders:** A nudge after you've used an app for a set time.
@@ -37,7 +38,7 @@ The easy way is Nix. The flake gives you JDK 21 and the Android SDK, so you don'
 
 1. Install Nix with flakes turned on.
 2. Run `nix develop` in this folder. The first run downloads the SDK, which takes a few minutes.
-3. Run the tests: `./gradlew :core:test :app:testDebugUnitTest`
+3. Run the tests: `./gradlew :core:test :libscrolless:testDebugUnitTest :app:testDebugUnitTest`
 4. Build a debug APK: `./gradlew :app:assembleDebug`. You'll find it at `app/build/outputs/apk/debug/app-debug.apk`.
 
 `nix develop` writes `local.properties` for you, so Gradle can find the SDK.
@@ -73,7 +74,13 @@ AGENTS.md has the full rules. Each release has 2 files:
 
 ## How the code is built
 - `core/` holds every rule. It is plain Kotlin with no Android code, so tests run fast.
+- `libscrolless/` finds video feeds inside other apps. Its code comes from Scrolless.
 - `app/` is the Android app. It passes events to the core and carries out what the core decides.
 - `docs/mockups/` has the screen designs, and `docs/scenarios.md` has the user stories that the tests check.
 
 See `AGENTS.md` for the rules on writing code and text in this repo.
+
+## License
+ControlMe is free software under the [GNU General Public License, version 3](LICENSE). You can use, change, and share it. If you share a changed version, you must share its source code under the same license.
+
+The code that finds video feeds comes from [Scrolless](https://github.com/duartebarbosadev/scrolless). See [libscrolless/README.md](libscrolless/README.md).
