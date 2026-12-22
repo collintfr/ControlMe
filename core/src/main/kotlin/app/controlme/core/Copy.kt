@@ -542,4 +542,8 @@ object Copy {
     const val NEW_APPS_HELP = "New apps have no rules until you put them in a group."
     const val SORT_NOW = "Sort now"
     const val NOT_NOW = "Not now"
+
+    // Shown in a notification if Android doesn't let the cover screen appear
+    const val GUARD_FALLBACK_TITLE = "ControlMe's settings are guarded."
+    const val GUARD_FALLBACK_BODY = "Open ControlMe to earn an override if you need to change them."
 }

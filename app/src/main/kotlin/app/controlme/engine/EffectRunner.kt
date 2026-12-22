@@ -11,28 +11,52 @@ import app.controlme.ui.cover.CoverActivity
 import app.controlme.ui.cover.CoverRequest
 import app.controlme.widget.Widgets
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Carries out the core's effects on the phone. No rules live here. */
 class EffectRunner(private val context: Context, private val engine: Engine, private val catalog: AppCatalog) {
     private var lastWidget = 0L
+    private lateinit var scope: CoroutineScope
 
     fun start(scope: CoroutineScope) {
+        this.scope = scope
         scope.launch { engine.effects.collect { run(it) } }
+    }
+
+    /**
+     * Shows the cover. If it hasn't appeared after a moment, Android stopped it. Then ControlMe goes home,
+     * so the app still closes, and shows the reason in a notification. [fallback] gives its title and text;
+     * null means nothing needs to close, like for the breather.
+     */
+    private fun cover(r: CoverRequest, fallback: (() -> Pair<String, String>)?) {
+        val asked = System.currentTimeMillis()
+        CoverActivity.show(context, r)
+        if (fallback == null) return
+        scope.launch {
+            delay(COVER_CHECK_MS)
+            if (CoverActivity.shownAt >= asked) return@launch
+            GuardService.instance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            val (title, text) = fallback()
+            Notifications.show(context, Notifications.ID_BLOCKED, Notifications.ALERTS, title, text)
+        }
     }
 
     private fun run(e: Effect) {
         val zone = engine.env.zone
         when (e) {
-            is Effect.Breather -> CoverActivity.show(context, CoverRequest.Breather(e.pkg, e.seconds, e.opensToday))
-            is Effect.Block -> {
-                GuardService.instance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-                CoverActivity.show(context, CoverRequest.Block(e.pkg, e.reason, e.opensAgainAt, e.overridesLeft, e.canOverride))
+            is Effect.Breather -> cover(CoverRequest.Breather(e.pkg, e.seconds, e.opensToday), null)
+            // Show the cover on top of the app. Don't press Home first: after Home, Android blocks
+            // new screens for a few seconds, so the cover often wouldn't show.
+            is Effect.Block -> cover(CoverRequest.Block(e.pkg, e.reason, e.opensAgainAt, e.overridesLeft, e.canOverride)) {
+                val st = engine.state.value
+                val day = app.controlme.core.Time.day(System.currentTimeMillis(), zone)
+                val limit = if (e.reason == app.controlme.core.BlockReason.DailyTotal) app.controlme.core.Limits.totalMin(st, day)
+                else app.controlme.core.Limits.appMin(st, day, e.pkg)
+                Copy.blockTitle(e.reason, catalog.label(e.pkg), limit, st.rules.groupOf(e.pkg)?.second?.name) to
+                    Copy.blockBody(e.reason, e.opensAgainAt, zone)
             }
-            is Effect.Guard -> {
-                GuardService.instance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-                CoverActivity.show(context, CoverRequest.Guard(e.overridesLeft, e.canOverride))
-            }
+            is Effect.Guard -> cover(CoverRequest.Guard(e.overridesLeft, e.canOverride)) { Copy.GUARD_FALLBACK_TITLE to Copy.GUARD_FALLBACK_BODY }
             is Effect.Launch -> context.packageManager.getLaunchIntentForPackage(e.pkg)?.let {
                 context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
@@ -72,5 +96,9 @@ class EffectRunner(private val context: Context, private val engine: Engine, pri
                 }
             }
         }
+    }
+
+    companion object {
+        const val COVER_CHECK_MS = 1_500L
     }
 }

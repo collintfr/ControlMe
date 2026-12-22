@@ -76,4 +76,5 @@ object Notifications {
     const val ID_UPDATE = 13
     const val ID_OVERRIDES = 14
     const val ID_NEW_APPS = 15
+    const val ID_BLOCKED = 16
 }

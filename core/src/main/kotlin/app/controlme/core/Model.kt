@@ -135,6 +135,10 @@ data class Rules(
         now == null || (includeOtherGroups && now != groupId)
     }
 
+    /** Every app that's banned, on its own or through its group. */
+    fun bannedApps(): Set<String> =
+        (apps.keys + groups.values.flatMap { it.apps }).filter { effective(it).group == Group.Banned }.toSet()
+
     fun followsGroup(pkg: String): Boolean = app(pkg).group == Group.Normal && groupOf(pkg) != null
 
     /** The rules that apply to the app: its own, or else its group's. */

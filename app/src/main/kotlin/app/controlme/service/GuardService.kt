@@ -110,8 +110,7 @@ class GuardService : AccessibilityService() {
         val root = rootInActiveWindow ?: return
         val texts = ArrayList<String>()
         collect(root, texts, budget = intArrayOf(400))
-        val banned = engine.state.value.rules.apps.filterValues { it.group == Group.Banned }.keys
-            .associateBy { catalog.label(it) }
+        val banned = engine.state.value.rules.bannedApps().associateBy { catalog.label(it) }
         val page = GuardPatterns.classify(pkg, texts, getString(app.controlme.R.string.app_name), banned) ?: return
         if (page == lastPage && now - lastPageAt < 3_000) return
         lastPage = page

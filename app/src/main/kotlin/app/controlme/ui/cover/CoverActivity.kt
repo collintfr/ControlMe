@@ -31,10 +31,16 @@ class CoverActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        shownAt = System.currentTimeMillis()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         request = read(intent)
+        if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) shownAt = System.currentTimeMillis()
     }
 
     private fun read(i: Intent): CoverRequest? = i.getStringExtra(EXTRA)?.let { runCatching { CoverRequest.fromJson(it) }.getOrNull() }
@@ -49,6 +55,9 @@ class CoverActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA = "request"
+
+        /** When the cover last came on screen. EffectRunner checks it to see if Android let the cover show. */
+        @Volatile var shownAt = 0L
 
         fun show(context: Context, r: CoverRequest) {
             context.startActivity(
