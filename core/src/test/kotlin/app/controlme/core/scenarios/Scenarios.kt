@@ -187,6 +187,62 @@ class Scenarios : FunSpec({
         Updates.decide("0.1.0", Fetch.NotFound) shouldBe UpdateDecision.CantCheck
         Copy.CANT_CHECK shouldBe "Can't check for updates right now. Try again later."
     }
+
+    story("10. First setup: rules start right away, then the grace period ends and looser changes wait 1h") {
+        freshInstall()
+        at("Mon 09:00")
+        val groups = Clusters.suggest(listOf(INSTAGRAM, REDDIT, MESSAGES, MAPS).map { InstalledApp(it, it) })
+        groups.keys shouldBe setOf("social", "messages", "maps")
+        for ((id, g) in groups) edit(Edit.SetGroup(id, g))
+        edit(Edit.SetLoosenDelay(60))
+        state.pending.shouldBeEmpty()
+        state.rules.effective(MESSAGES).group shouldBe Group.Essential
+        finishSetup()
+
+        // Grace period: the first 24 hours after setup, even looser changes start right away.
+        at("Mon 20:00")
+        val social = state.rules.groups.getValue("social")
+        edit(Edit.SetGroup("social", social.copy(rules = social.rules.copy(dailyLimitMin = 90))))
+        state.rules.groups.getValue("social").rules.dailyLimitMin shouldBe 90
+
+        // After the grace period, looser changes wait the 1h you chose.
+        at("Tue 09:30")
+        edit(Edit.SetGroup("social", social.copy(rules = social.rules.copy(dailyLimitMin = 120))))
+        state.rules.groups.getValue("social").rules.dailyLimitMin shouldBe 90
+        Copy.clock(state.pending.single().effectiveAt, zone) shouldBe "10:30 AM"
+    }
+
+    story("11. Shared Social limit: 40 minutes on Instagram leaves 20 for Reddit") {
+        rules(
+            Rules(
+                groups = mapOf(
+                    "social" to AppGroup("Social", setOf(INSTAGRAM, REDDIT), AppRules(Group.Controlled, dailyLimitMin = 60), GroupMode.Shared),
+                ),
+            ),
+        )
+        at("Wed 18:00")
+        open(INSTAGRAM); expectOpen(INSTAGRAM); use(40)
+        open(REDDIT); expectOpen(REDDIT); use(19); blocks.shouldBeEmpty()
+        use(1)
+        val b = expectBlocked(REDDIT, BlockReason.GroupLimit)
+        Copy.blockTitle(b.reason, "Reddit", 60, "Social") shouldBe "You've used your 1h on Social."
+        open(INSTAGRAM); expectBlocked(INSTAGRAM, BlockReason.GroupLimit)
+        open(CHROME); expectOpen(CHROME)
+    }
+
+    story("12. Each app gets its own limit: two games, 30 minutes each") {
+        rules(
+            Rules(
+                groups = mapOf(
+                    "games" to AppGroup("Games", setOf(GAME_A, GAME_B), AppRules(Group.Controlled, dailyLimitMin = 30), GroupMode.EachApp),
+                ),
+            ),
+        )
+        at("Thu 17:00")
+        open(GAME_A); use(30)
+        expectBlocked(GAME_A, BlockReason.AppLimit)
+        open(GAME_B); expectOpen(GAME_B); use(29); blocks.shouldBeEmpty()
+    }
 })
 
 

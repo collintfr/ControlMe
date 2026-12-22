@@ -14,7 +14,8 @@ import java.time.ZoneId
  */
 class Story(val zone: ZoneId = ZoneId.of("America/Chicago")) {
     val env = Env(zone, SELF, setOf(LAUNCHER))
-    var state = State()
+    /** Stories start after setup, so looser changes wait. Call [freshInstall] to start before setup. */
+    var state = State(setupDoneAt = 0L)
     var now: Long = Time.at(WEEK0, 8 * 60, zone)
         private set
 
@@ -23,6 +24,8 @@ class Story(val zone: ZoneId = ZoneId.of("America/Chicago")) {
         private set
 
     fun rules(r: Rules) { state = state.copy(rules = r) }
+    fun freshInstall() { state = State() }
+    fun finishSetup() { effects = send(Event.SetupFinished(now)) }
 
     /** Moves the clock to a time like "Mon 19:00" in week [week] (week 0 starts Monday, Jan 5, 2026). */
     fun at(time: String, week: Int = 0) {
@@ -106,3 +109,5 @@ const val TIKTOK = "com.zhiliaoapp.musically"
 const val MESSAGES = "com.google.android.apps.messaging"
 const val MAPS = "com.google.android.apps.maps"
 const val CHROME = "com.android.chrome"
+const val GAME_A = "com.example.games.puzzle"
+const val GAME_B = "com.example.games.racing"

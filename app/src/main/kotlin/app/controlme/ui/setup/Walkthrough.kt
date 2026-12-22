@@ -1,0 +1,332 @@
+package app.controlme.ui.setup
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import app.controlme.catalog
+import app.controlme.core.*
+import app.controlme.engine
+import app.controlme.engine.AppInfo
+import app.controlme.engine.Protection
+import app.controlme.engine.UsageHistory
+import app.controlme.ui.*
+import app.controlme.ui.screens.*
+import app.controlme.ui.theme.Palette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+enum class WStep { Welcome, Permissions, Usage, Groups, Total, Lockdown, Overrides, Speed, Done }
+
+/**
+ * The first-run setup. Every change here starts right away, because setup isn't done yet.
+ * The last step sends SetupFinished, and from then on looser changes wait.
+ */
+@Composable
+fun Walkthrough(protection: Protection.Status, onRefresh: () -> Unit) {
+    val context = LocalContext.current
+    val engine = context.engine
+    val state = rememberState()
+    val apps = rememberApps()
+    var step by rememberSaveable { mutableStateOf(WStep.Welcome) }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    var suggested by rememberSaveable { mutableStateOf(state.rules.groups.isNotEmpty()) }
+    var usageOn by remember { mutableStateOf(UsageHistory.hasAccess(context)) }
+    LifecycleResumeEffect(Unit) {
+        usageOn = UsageHistory.hasAccess(context)
+        onRefresh()
+        onPauseOrDispose { }
+    }
+    val avg by produceState(emptyMap<String, Long>(), usageOn) {
+        value = withContext(Dispatchers.IO) { UsageHistory.averagePerDay(context) }
+    }
+
+    // The first time you reach the groups step, ControlMe sorts your apps.
+    LaunchedEffect(step) {
+        if (step == WStep.Groups && !suggested) {
+            suggested = true
+            val installed = withContext(Dispatchers.IO) { context.catalog.installedApps() }
+            Clusters.suggest(installed, avg).forEach { (id, g) -> context.edit(Edit.SetGroup(id, g)) }
+        }
+    }
+
+    editing?.let { id ->
+        BackHandler { editing = null }
+        GroupScreen(id, back = { editing = null }, avg = avg)
+        return
+    }
+    val prev = WStep.entries.getOrNull(step.ordinal - 1)
+    val next = WStep.entries.getOrNull(step.ordinal + 1)
+    BackHandler(prev != null) { prev?.let { step = it } }
+    val today = Time.day(engine.time(), engine.env.zone)
+
+    Column(Modifier.fillMaxSize()) {
+        LinearProgressIndicator(
+            progress = { step.ordinal / (WStep.entries.size - 1f) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        )
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            when (step) {
+                WStep.Welcome -> WelcomePage()
+                WStep.Permissions -> {
+                    ScreenTitle(Copy.W_PERMISSIONS_TITLE, Copy.W_PERMISSIONS_SUB)
+                    PermissionSteps(protection, onRefresh)
+                }
+                WStep.Usage -> UsagePage(usageOn, if (usageOn) Summary.avgCounted(state.rules, engine.env, avg) else null) {
+                    UsageHistory.open(context)
+                }
+                WStep.Groups -> GroupsPage(state.rules, apps, avg, onOpen = { editing = it }, onAdd = {
+                    val id = Clusters.newId(state.rules.groups.keys)
+                    context.edit(Edit.SetGroup(id, AppGroup(Copy.NEW_GROUP)))
+                    editing = id
+                }) { pkg, id ->
+                    val g = state.rules.groups.getValue(id)
+                    context.edit(Edit.SetGroup(id, g.copy(apps = g.apps + pkg)))
+                }
+                WStep.Total -> TotalPage(state.rules, avgCountedMin(state, engine.env, avg)) { goal, stepDown ->
+                    context.edit(Edit.SetDailyTotal(goal))
+                    val current = avgCountedMin(state, engine.env, avg)
+                    context.edit(Edit.SetTotalPlan(if (stepDown && goal != null && current != null) StepDown.toward(current, goal, today) else null))
+                }
+                WStep.Lockdown -> LockdownPage(state.rules) { context.edit(Edit.SetLockdown(it)) }
+                WStep.Overrides -> OverridesPage(state.rules.overrides) { context.edit(Edit.SetOverrides(it)) }
+                WStep.Speed -> SpeedPage(state.rules.loosenDelayMin, state.rules.grace,
+                    onDelay = { context.edit(Edit.SetLoosenDelay(it)) }, onGrace = { context.edit(Edit.SetGrace(it)) })
+                WStep.Done -> DonePage(state.rules)
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (prev != null) OutlinedButton({ step = prev }) { Text(Copy.BACK) }
+            Spacer(Modifier.weight(1f))
+            val canGo = step != WStep.Permissions || protection.ready
+            val label = when (step) {
+                WStep.Welcome -> Copy.W_START
+                WStep.Permissions -> if (protection.ready) Copy.NEXT else Copy.TURN_ON_STEPS_1_AND
+                WStep.Usage -> if (usageOn) Copy.NEXT else Copy.SKIP
+                WStep.Done -> Copy.FINISH
+                else -> Copy.NEXT
+            }
+            Button({
+                if (next != null) step = next else engine.send { Event.SetupFinished(it) }
+            }, enabled = canGo) { Text(label) }
+        }
+    }
+}
+
+private fun avgCountedMin(state: app.controlme.core.State, env: Env, avg: Map<String, Long>): Int? =
+    if (avg.isEmpty()) null else (Summary.avgCounted(state.rules, env, avg) / Time.MINUTE).toInt()
+
+@Composable
+fun WelcomePage() {
+    ScreenTitle(Copy.W_WELCOME_TITLE, Copy.W_WELCOME_SUB)
+    CardBox(Modifier.padding(vertical = 8.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Copy.W_WELCOME_POINTS.forEachIndexed { i, t ->
+                Row {
+                    Text("${i + 1}", color = Palette.Accent, fontWeight = FontWeight.Bold, modifier = Modifier.width(24.dp))
+                    Text(t)
+                }
+            }
+        }
+    }
+    InfoNote(Copy.W_WELCOME_NOTE)
+}
+
+@Composable
+fun UsagePage(on: Boolean, avgCountedMs: Long?, onAllow: () -> Unit) {
+    ScreenTitle(Copy.W_USAGE_TITLE, Copy.W_USAGE_SUB)
+    CardBox(Modifier.padding(vertical = 8.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            Text(Copy.W_USAGE_WHY, color = Palette.Muted)
+            Spacer(Modifier.height(12.dp))
+            if (on) {
+                Text(Copy.ON, color = Palette.Ok)
+                if (avgCountedMs != null && avgCountedMs > 0) {
+                    Text(Copy.youUseAbout(avgCountedMs), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+                }
+            } else {
+                OutlinedButton(onAllow) { Text(Copy.W_USAGE_ALLOW) }
+                Text(Copy.W_USAGE_HOW, color = Palette.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+    }
+    InfoNote(Copy.W_USAGE_OPTIONAL)
+}
+
+@Composable
+fun GroupsPage(
+    rules: Rules, apps: List<AppInfo>, avg: Map<String, Long>,
+    onOpen: (String) -> Unit, onAdd: () -> Unit, onAssign: (pkg: String, groupId: String) -> Unit,
+) {
+    var assigning by remember { mutableStateOf<AppInfo?>(null) }
+    ScreenTitle(Copy.W_GROUPS_TITLE, Copy.W_GROUPS_SUB)
+    val order = Clusters.KINDS.map { it.id }
+    val groups = rules.groups.entries.sortedBy { order.indexOf(it.key).let { i -> if (i < 0) Int.MAX_VALUE else i } }
+    for ((id, g) in groups) {
+        CardBox(Modifier.padding(vertical = 6.dp), onClick = { onOpen(id) }) {
+            Column(Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(g.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    val a = Clusters.groupAvgMs(g, avg)
+                    if (a > 0) Text(Copy.perDay(a), color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
+                    Text("  ›", color = Palette.Dim)
+                }
+                Text(Copy.groupSummary(g.rules, g.mode, g.apps.size), color = Palette.Accent, style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    g.apps.sortedByDescending { avg[it] ?: 0L }.take(8).forEach { AppIcon(it, 28.dp) }
+                    if (g.apps.size > 8) Text("+${g.apps.size - 8}", color = Palette.Muted, modifier = Modifier.align(Alignment.CenterVertically))
+                }
+            }
+        }
+    }
+    TextButton(onAdd) { Text(Copy.ADD_A_GROUP) }
+
+    val loose = apps.filter { rules.groupOf(it.pkg) == null }.sortedByDescending { avg[it.pkg] ?: 0L }
+    if (loose.isNotEmpty()) {
+        SectionLabel(Copy.W_NOT_IN_GROUP)
+        Text(Copy.W_NOT_IN_GROUP_HELP, color = Palette.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp))
+        CardBox(Modifier.padding(vertical = 8.dp)) {
+            loose.forEachIndexed { i, a ->
+                if (i > 0) LineDivider()
+                Row(Modifier.fillMaxWidth().clickable { assigning = a }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AppIcon(a.pkg, 28.dp)
+                    Text(a.label, modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
+                    avg[a.pkg]?.let { Text(Copy.perDay(it), color = Palette.Muted, style = MaterialTheme.typography.bodySmall) }
+                    Text("  ${Copy.W_PUT_IN_GROUP}", color = Palette.Accent, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+
+    assigning?.let { a ->
+        AlertDialog(
+            onDismissRequest = { assigning = null },
+            title = { Text(Copy.putInGroup(a.label)) },
+            text = {
+                Column {
+                    for ((id, g) in groups) {
+                        Text(g.name, modifier = Modifier.fillMaxWidth().clickable { onAssign(a.pkg, id); assigning = null }.padding(vertical = 12.dp))
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton({ assigning = null }) { Text(Copy.CANCEL) } },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TotalPage(rules: Rules, avgCountedMin: Int?, onSet: (goal: Int?, stepDown: Boolean) -> Unit) {
+    var custom by remember { mutableStateOf(false) }
+    val goal = rules.totalPlan?.floorMin ?: rules.dailyTotalMin
+    val stepDown = rules.totalPlan != null
+    ScreenTitle(Copy.W_TOTAL_TITLE, Copy.W_TOTAL_SUB)
+    if (avgCountedMin != null && avgCountedMin > 0) {
+        Text(Copy.youUseAbout(avgCountedMin * Time.MINUTE), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(8.dp))
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (m in listOf(60, 90, 120, 180, 240)) FilterChip(goal == m, { onSet(m, stepDown) }, { Text(Copy.minutes(m.toLong())) })
+        FilterChip(goal != null && goal !in listOf(60, 90, 120, 180, 240), { custom = true }, { Text(Copy.OTHER) })
+        FilterChip(goal == null, { onSet(null, false) }, { Text(Copy.NO_LIMIT) })
+    }
+    Text(Copy.W_TOTAL_HELP, color = Palette.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp))
+    if (goal != null && avgCountedMin != null && avgCountedMin > goal + 5) {
+        CardBox(Modifier.padding(vertical = 8.dp)) {
+            Row2(Copy.W_STEP_TITLE, Copy.stepToward(avgCountedMin, goal)) {
+                Switch(stepDown, { onSet(goal, it) })
+            }
+        }
+    }
+    if (custom) NumberDialog(Copy.DAILY_TOTAL, goal ?: 120, 15..600, 15, { Copy.minutes(it.toLong()) }, null, { custom = false }) {
+        onSet(it, stepDown); custom = false
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun LockdownPage(rules: Rules, onSet: (Lockdown) -> Unit) {
+    val l = rules.lockdown
+    var times by remember { mutableStateOf(false) }
+    ScreenTitle(Copy.W_LOCKDOWN_TITLE, Copy.W_LOCKDOWN_SUB)
+    CardBox(Modifier.padding(vertical = 8.dp)) {
+        Row2(Copy.TURN_ON_SLEEP_LOCKDOWN, Copy.ONLY_ESSENTIAL_APPS_OPEN_DURING) { Switch(l.enabled, { onSet(l.copy(enabled = it)) }) }
+        if (l.enabled) {
+            LineDivider()
+            Row2(Copy.W_BEDTIME, Copy.span(l.window.start, l.window.end), Palette.Accent, onClick = { times = true })
+            LineDivider()
+            Column(Modifier.padding(16.dp)) {
+                Text(Copy.DAYS)
+                FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (d in 1..7) {
+                        FilterChip(d in l.days, { onSet(l.copy(days = if (d in l.days) l.days - d else l.days + d)) }, { Text(Copy.dayLetters[d - 1]) })
+                    }
+                }
+            }
+        }
+    }
+    val essential = rules.groups.values.filter { it.rules.group == Group.Essential }.map { it.name }
+    InfoNote(if (essential.isEmpty()) Copy.W_LOCKDOWN_NO_ESSENTIAL else Copy.stillOpen(essential))
+    if (times) WindowDialog(Copy.W_BEDTIME, l.window.start, l.window.end, { times = false }) { s, e ->
+        if (s != e) onSet(l.copy(window = TimeWindow(s, e)))
+        times = false
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun OverridesPage(o: OverrideSettings, onSet: (OverrideSettings) -> Unit) {
+    ScreenTitle(Copy.W_OVERRIDES_TITLE, Copy.W_OVERRIDES_SUB)
+    SectionLabel(Copy.OVERRIDES_EACH_WEEK)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (n in listOf(1, 2, 3, 5, 7)) FilterChip(o.weeklyBudget == n, { onSet(o.copy(weeklyBudget = n)) }, { Text("$n") })
+        FilterChip(o.weeklyBudget == null, { onSet(o.copy(weeklyBudget = null)) }, { Text(Copy.NO_LIMIT) })
+    }
+    SectionLabel(Copy.WAYS_TO_EARN_ONE)
+    CardBox {
+        ChallengeKind.entries.forEachIndexed { i, k ->
+            if (i > 0) LineDivider()
+            Row2(Copy.challengeName(k), Copy.challengeHint(k, o)) {
+                Checkbox(k in o.kinds, { onSet(o.copy(kinds = if (it) o.kinds + k else o.kinds - k)) })
+            }
+        }
+    }
+    InfoNote(Copy.W_OVERRIDES_NOTE)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SpeedPage(delayMin: Int, grace: Boolean, onDelay: (Int) -> Unit, onGrace: (Boolean) -> Unit) {
+    ScreenTitle(Copy.W_SPEED_TITLE, Copy.W_SPEED_SUB)
+    Text(Copy.W_SPEED_HELP, color = Palette.Muted, modifier = Modifier.padding(8.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (m in Core.DELAY_CHOICES) FilterChip(delayMin == m, { onDelay(m) }, { Text(Copy.minutes(m.toLong())) })
+    }
+    CardBox(Modifier.padding(vertical = 12.dp)) {
+        Row2(Copy.W_GRACE_TITLE, Copy.W_GRACE_HELP) { Switch(grace, onGrace) }
+    }
+    InfoNote(Copy.W_SPEED_NOTE)
+}
+
+@Composable
+fun DonePage(rules: Rules) {
+    ScreenTitle(Copy.W_DONE_TITLE, Copy.W_DONE_SUB)
+    CardBox(Modifier.padding(vertical = 8.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (line in Copy.setupSummary(rules)) Text("• $line")
+        }
+    }
+    InfoNote(if (rules.grace) Copy.W_DONE_GRACE else Copy.looserWait(rules.loosenDelayMin))
+}

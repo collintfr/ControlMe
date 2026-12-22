@@ -44,8 +44,8 @@ class TimeAndUsageProps : FunSpec({
             val s = State(rules = rules, usage = usage)
             for (day in usage.keys) {
                 val expected = usage.getValue(day).filter { (p, _) ->
-                    val g = rules.app(p).group
-                    g != Group.NotCounted && g != Group.Essential && !(g == Group.Controlled && !rules.app(p).countsTowardTotal)
+                    val g = rules.effective(p).group
+                    g != Group.NotCounted && g != Group.Essential && !(g == Group.Controlled && !rules.effective(p).countsTowardTotal)
                 }.values.sum()
                 Usage.totalMs(s, Gens.env, day) shouldBe expected
             }

@@ -77,7 +77,7 @@ fun LockdownScreen(back: () -> Unit) {
         TextButton({ adding = true }) { Text(Copy.ADD_AN_APP) }
         Text(Copy.EMERGENCY, color = Palette.Ok, modifier = Modifier.padding(8.dp))
         PendingCards(state.pending.filter { it.edit is Edit.SetLockdown || (it.edit as? Edit.SetApp)?.rules?.group == Group.Essential })
-        InfoNote(Copy.lockdownDelayNote(state.rules.loosenDelayHours))
+        InfoNote(Copy.lockdownDelayNote(state.rules.loosenDelayMin))
         Spacer(Modifier.height(24.dp))
     }
 

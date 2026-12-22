@@ -36,6 +36,26 @@ object Gens {
         )
     }
 
+    val groupIds = listOf("g1", "g2", "g3")
+    val groupId: Arb<String> = Arb.element(groupIds)
+
+    val group: Arb<AppGroup> = arbitrary {
+        AppGroup(
+            name = Arb.element("Social", "Games", "Work").bind(),
+            apps = Arb.list(pkg, 0..4).bind().toSet(),
+            rules = appRules.bind(),
+            mode = Arb.enum<GroupMode>().bind(),
+        )
+    }
+
+    /** Groups that don't share apps, like the ones ControlMe keeps. */
+    val groups: Arb<Map<String, AppGroup>> = arbitrary {
+        val owner = pkgs.associateWith { Arb.element(groupIds + listOf("", "")).bind() }
+        groupIds.filter { Arb.boolean().bind() }.associateWith { id ->
+            group.bind().copy(apps = owner.filterValues { it == id }.keys)
+        }
+    }
+
     val lockdown: Arb<Lockdown> = arbitrary {
         Lockdown(
             enabled = Arb.boolean().bind(),
@@ -74,13 +94,15 @@ object Gens {
     val rules: Arb<Rules> = arbitrary {
         Rules(
             apps = Arb.map(pkg, appRules, 0, 5).bind(),
+            groups = groups.bind(),
             dailyTotalMin = Arb.int(0..600).orNull(0.3).bind(),
             totalPlan = plan.orNull(0.7).bind(),
             appPlans = Arb.map(pkg, plan, 0, 2).bind(),
             lockdown = lockdown.bind(),
             overrides = overrideSettings.bind(),
             breakReminderMin = Arb.int(1..90).orNull(0.6).bind(),
-            loosenDelayHours = Arb.int(0..72).bind(),
+            loosenDelayMin = Arb.element(Core.DELAY_CHOICES).bind(),
+            grace = Arb.boolean().bind(),
             guardSettings = Arb.boolean().bind(),
         )
     }
@@ -93,7 +115,9 @@ object Gens {
         lockdown.map { Edit.SetLockdown(it) },
         overrideSettings.map { Edit.SetOverrides(it) },
         Arb.int(1..90).orNull().map { Edit.SetBreakReminder(it) },
-        Arb.int(0..72).map { Edit.SetLoosenDelay(it) },
+        Arb.element(Core.DELAY_CHOICES).map { Edit.SetLoosenDelay(it) },
+        Arb.boolean().map { Edit.SetGrace(it) },
+        Arb.bind(groupId, group.orNull(0.2)) { id, g -> Edit.SetGroup(id, g) },
         Arb.boolean().map { Edit.SetGuard(it) },
     )
 
@@ -120,6 +144,7 @@ object Gens {
         edit.map { e -> { t: Long -> Event.EditRules(e, t) } },
         Arb.long(1L..5L).map { id -> { t: Long -> Event.CancelPending(id, t) } },
         Arb.constant { t: Long -> Event.ServiceStarted(t) },
+        Arb.constant { t: Long -> Event.SetupFinished(t) },
         Arb.choice(Arb.constant(Page.ControlMeSettings), pkg.map { Page.StoreListing(it) }).map { pg -> { t: Long -> Event.GuardedPage(pg, t) } },
     )
 

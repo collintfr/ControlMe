@@ -1,0 +1,163 @@
+package app.controlme.core.property
+
+import app.controlme.core.*
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
+import io.kotest.matchers.ints.shouldBeLessThanOrEqual
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
+import io.kotest.property.Arb
+import io.kotest.property.PropTestConfig
+import io.kotest.property.arbitrary.*
+import io.kotest.property.checkAll
+
+class GroupProps : FunSpec({
+    val cfg = PropTestConfig(iterations = 300)
+    val env = Gens.env
+    val today = Gens.BASE_DAY
+    val noon = Gens.BASE + 12 * Time.HOUR
+
+    /** Rules with one Controlled group and nothing else that could block. */
+    fun oneGroup(apps: Set<String>, limit: Int, mode: GroupMode) = Rules(
+        groups = mapOf("g" to AppGroup("G", apps, AppRules(group = Group.Controlled, dailyLimitMin = limit), mode)),
+    )
+
+    test("an app is never in more than one group") {
+        checkAll(cfg, Gens.rules, Arb.list(Gens.edit, 0..6)) { r, edits ->
+            val out = edits.fold(r) { acc, e -> Strictness.apply(acc, e) }
+            for (p in Gens.pkgs) out.groups.values.count { p in it.apps } shouldBeLessThanOrEqual 1
+        }
+    }
+
+    test("in a shared group, once the apps together reach the limit, every app in it is blocked") {
+        checkAll(cfg, Arb.list(Gens.pkg, 2..5), Arb.int(1..120), Gens.usage) { members, limit, u ->
+            val apps = members.toSet()
+            val s = State(rules = oneGroup(apps, limit, GroupMode.Shared), usage = u)
+            val used = apps.sumOf { u[today]?.get(it) ?: 0L }
+            for (p in apps) {
+                val v = Gate.check(env, s, p, noon, false)
+                if (used >= limit * Time.MINUTE) {
+                    v shouldBe Verdict.Block(if (apps.size > 1) BlockReason.GroupLimit else BlockReason.AppLimit)
+                } else v shouldBe Verdict.Allow
+            }
+        }
+    }
+
+    test("in an each-app group, one app's use never blocks another app") {
+        checkAll(cfg, Arb.list(Gens.pkg, 2..5), Arb.int(1..120), Gens.usage) { members, limit, u ->
+            val apps = members.toSet()
+            val s = State(rules = oneGroup(apps, limit, GroupMode.EachApp), usage = u)
+            for (p in apps) {
+                val blocked = Gate.check(env, s, p, noon, false) != Verdict.Allow
+                blocked shouldBe ((u[today]?.get(p) ?: 0L) >= limit * Time.MINUTE)
+            }
+        }
+    }
+
+    test("an app's own rules win over its group's rules") {
+        checkAll(cfg, Gens.rules, Gens.pkg, Gens.appRules) { r0, p, own ->
+            val r = r0.copy(apps = r0.apps + (p to own))
+            r.effective(p) shouldBe if (own.group == Group.Normal) (r.groupOf(p)?.second?.rules ?: own) else own
+        }
+    }
+
+    test("adding an app that's in no group to a group with a shared limit is never looser") {
+        checkAll(cfg, Gens.rules, Gens.pkg, Arb.int(0..300)) { r0, p, limit ->
+            val r = r0.copy(apps = r0.apps - p, groups = r0.groups.mapValues { (_, g) -> g.copy(apps = g.apps - p) })
+            val (id, g) = r.groups.entries.firstOrNull { it.value.rules.group == Group.Controlled }?.toPair() ?: return@checkAll
+            val bigger = g.copy(apps = g.apps + p, mode = GroupMode.Shared, rules = g.rules.copy(dailyLimitMin = limit, countsTowardTotal = true))
+            val before = Strictness.apply(r, Edit.SetGroup(id, g.copy(mode = GroupMode.Shared, rules = bigger.rules)))
+            Strictness.compare(before, Strictness.apply(before, Edit.SetGroup(id, bigger)), today) shouldNotBe Dir.Looser
+        }
+    }
+
+    test("switching a group from each-app to shared is never looser") {
+        checkAll(cfg, Gens.rules, Gens.groupId) { r, id ->
+            val g = r.groups[id] ?: return@checkAll
+            val each = Strictness.apply(r, Edit.SetGroup(id, g.copy(mode = GroupMode.EachApp)))
+            Strictness.compare(each, Strictness.apply(each, Edit.SetGroup(id, g.copy(mode = GroupMode.Shared))), today) shouldNotBe Dir.Looser
+        }
+    }
+
+    test("before setup is done, every change starts right away") {
+        checkAll(cfg, Gens.rules, Arb.list(Gens.edit, 1..6)) { r, edits ->
+            var s = State(rules = r)
+            edits.forEachIndexed { i, e -> s = Core.step(env, s, Event.EditRules(e, noon + i * Time.MINUTE)).state }
+            s.pending shouldBe emptyList()
+            s.rules shouldBe edits.fold(r) { acc, e -> Strictness.apply(acc, e) }
+        }
+    }
+
+    test("during the grace period changes start right away; without it, looser ones wait") {
+        checkAll(cfg, Gens.rules, Gens.edit, Arb.long(0L until Core.SETUP_GRACE_MS)) { r, e, after ->
+            val done = noon
+            for (grace in listOf(true, false)) {
+                val s0 = Core.step(env, State(rules = r.copy(grace = grace)), Event.SetupFinished(done)).state
+                val s = Core.step(env, s0, Event.EditRules(e, done + after)).state
+                val looser = Strictness.compare(s0.rules, Strictness.apply(s0.rules, e), Time.day(done + after, env.zone)) == Dir.Looser
+                (s.pending.isNotEmpty()) shouldBe (!grace && looser)
+            }
+        }
+    }
+
+    test("after the grace period, looser changes wait") {
+        checkAll(cfg, Gens.rules, Gens.edit, Arb.long(Core.SETUP_GRACE_MS..3 * Core.SETUP_GRACE_MS)) { r, e, after ->
+            val s0 = Core.step(env, State(rules = r), Event.SetupFinished(noon)).state
+            val t = noon + after
+            val looser = Strictness.compare(s0.rules, Strictness.apply(s0.rules, e), Time.day(t, env.zone)) == Dir.Looser
+            Core.step(env, s0, Event.EditRules(e, t)).state.pending.isNotEmpty() shouldBe looser
+        }
+    }
+
+    test("finishing setup again doesn't restart the grace period") {
+        checkAll(cfg, Gens.rules, Arb.long(1L..10 * Core.SETUP_GRACE_MS)) { r, later ->
+            val s = Core.step(env, State(rules = r), Event.SetupFinished(noon)).state
+            Core.step(env, s, Event.SetupFinished(noon + later)).state.setupDoneAt shouldBe noon
+        }
+    }
+
+    test("the wait for looser changes stays between 15m and 24h") {
+        checkAll(cfg, Gens.rules, Arb.int(-100..5000)) { r, m ->
+            Strictness.apply(r, Edit.SetLoosenDelay(m)).loosenDelayMin shouldBe m.coerceIn(15, 24 * 60)
+        }
+    }
+})
+
+class ClusterProps : FunSpec({
+    val cfg = PropTestConfig(iterations = 300)
+    val known = Clusters.KNOWN.keys.toList()
+    val app: Arb<InstalledApp> = arbitrary {
+        val pkg = Arb.choice(Arb.element(known), Arb.string(3..12, Codepoint.az()).map { "com.$it" }, Arb.element("com.x.games.y", "game.z")).bind()
+        InstalledApp(pkg, pkg, Arb.enum<AppCategory>().orNull(0.5).bind())
+    }
+
+    test("every app lands in at most one suggested group, and each group has apps") {
+        checkAll(cfg, Arb.list(app, 0..30)) { apps ->
+            val groups = Clusters.suggest(apps)
+            for (a in apps) groups.values.count { a.pkg in it.apps } shouldBeLessThanOrEqual 1
+            groups.values.forEach { it.apps.isEmpty() shouldBe false }
+        }
+    }
+
+    test("an app goes where kindOf says") {
+        checkAll(cfg, Arb.list(app, 0..30)) { apps ->
+            val groups = Clusters.suggest(apps)
+            for (a in apps.distinctBy { it.pkg }) groups.entries.firstOrNull { a.pkg in it.value.apps }?.key shouldBe Clusters.kindOf(a)?.id
+        }
+    }
+
+    test("well-known apps always go to their own group") {
+        checkAll(cfg, Arb.element(known), Arb.enum<AppCategory>().orNull()) { pkg, cat ->
+            Clusters.kindOf(InstalledApp(pkg, pkg, cat)) shouldBe Clusters.KNOWN[pkg]
+        }
+    }
+
+    test("a suggested limit is at least 15m, a multiple of 5, and not above what you use now") {
+        checkAll(cfg, Arb.long(1L..12 * Time.HOUR), Arb.int(15..120)) { avg, fallback ->
+            val m = Clusters.suggestedLimit(avg, fallback)
+            m shouldBeGreaterThanOrEqual 15
+            m % 5 shouldBe 0
+            if (avg >= 15 * Time.MINUTE) (m * Time.MINUTE <= avg) shouldBe true
+        }
+    }
+})

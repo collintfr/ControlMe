@@ -81,20 +81,30 @@ object Strictness {
 
     private fun normalized(r: AppRules) = if (r.group == Group.Normal) AppRules(group = Group.Controlled) else r
 
+    /** A step-down plan only applies to an app's own rules. */
+    private fun planFor(r: Rules, pkg: String) = r.appPlans[pkg]?.takeIf { r.app(pkg).group == Group.Controlled }
+
+    /** Compares the rules that apply to one app, from its own rules or its group's. */
     fun app(a: Rules, b: Rules, pkg: String, today: Int): Dir {
-        val ra = a.app(pkg)
-        val rb = b.app(pkg)
+        val ra = a.effective(pkg)
+        val rb = b.effective(pkg)
         val rank = higher(groupRank(ra.group), groupRank(rb.group))
         if (rank != Dir.Same) return rank
         if (groupRank(ra.group) != 2) return Dir.Same
         val x = normalized(ra)
         val y = normalized(rb)
-        val limitDir = if (a.appPlans[pkg] == null && b.appPlans[pkg] == null) limit(x.dailyLimitMin, y.dailyLimitMin)
-        else series(a.appPlans[pkg], x.dailyLimitMin, b.appPlans[pkg], y.dailyLimitMin, today)
+        val pa = planFor(a, pkg)
+        val pb = planFor(b, pkg)
+        val limitDir = if (pa == null && pb == null) limit(x.dailyLimitMin, y.dailyLimitMin)
+        else series(pa, x.dailyLimitMin, pb, y.dailyLimitMin, today)
+        // Sharing a limit with more apps is stricter. It only matters when there is a limit to share.
+        val capped = listOf(x.dailyLimitMin, y.dailyLimitMin, x.maxOpensPerDay, y.maxOpensPerDay, pa, pb).any { it != null }
+        val poolDir = if (capped) allowSet(b.pool(pkg), a.pool(pkg)) else Dir.Same
         return combine(
             listOf(
                 limitDir,
-                pause(a.appPlans[pkg], b.appPlans[pkg]),
+                poolDir,
+                pause(pa, pb),
                 higher(x.breatherSec ?: 0, y.breatherSec ?: 0),
                 allowSet(allowedMinutes(x.allowedTimes), allowedMinutes(y.allowedTimes)),
                 limit(x.maxOpensPerDay, y.maxOpensPerDay),
@@ -125,12 +135,14 @@ object Strictness {
 
     fun compare(a: Rules, b: Rules, today: Int): Dir = combine(
         sequence {
-            for (pkg in a.apps.keys + b.apps.keys + a.appPlans.keys + b.appPlans.keys) yield(app(a, b, pkg, today))
+            val members = (a.groups.values + b.groups.values).flatMap { it.apps }
+            for (pkg in a.apps.keys + b.apps.keys + a.appPlans.keys + b.appPlans.keys + members) yield(app(a, b, pkg, today))
             yield(total(a, b, today))
             yield(blockBits(Lockdowns.weekCoverage(a.lockdown), Lockdowns.weekCoverage(b.lockdown)))
             yield(overrides(a.overrides, b.overrides))
             yield(limit(a.breakReminderMin, b.breakReminderMin))
-            yield(higher(a.loosenDelayHours, b.loosenDelayHours))
+            yield(higher(a.loosenDelayMin, b.loosenDelayMin))
+            yield(flag(!a.grace, !b.grace))
             yield(flag(a.guardSettings, b.guardSettings))
         }.asIterable(),
     )
@@ -143,7 +155,13 @@ object Strictness {
         is Edit.SetLockdown -> r.copy(lockdown = e.lockdown)
         is Edit.SetOverrides -> r.copy(overrides = e.settings)
         is Edit.SetBreakReminder -> r.copy(breakReminderMin = e.minutes)
-        is Edit.SetLoosenDelay -> r.copy(loosenDelayHours = e.hours)
+        is Edit.SetLoosenDelay -> r.copy(loosenDelayMin = e.minutes.coerceIn(Core.DELAY_CHOICES.first(), Core.DELAY_CHOICES.last()))
+        is Edit.SetGrace -> r.copy(grace = e.on)
+        is Edit.SetGroup -> {
+            val g = e.group
+            val others = r.groups.filterKeys { it != e.id }.mapValues { (_, o) -> if (g == null) o else o.copy(apps = o.apps - g.apps) }
+            r.copy(groups = if (g == null) others else others + (e.id to g))
+        }
         is Edit.SetGuard -> r.copy(guardSettings = e.on)
     }
 }

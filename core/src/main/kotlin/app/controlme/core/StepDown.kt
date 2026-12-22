@@ -61,4 +61,16 @@ object StepDown {
         }
         return rec.copy(decidedThrough = maxOf(rec.decidedThrough, today))
     }
+
+    /**
+     * A plan from what you use now down to your goal: start at [currentMin] rounded up to 5 minutes,
+     * drop 10% a week, and stop at [goalMin]. Steps happen on the same weekday as [today].
+     */
+    fun toward(currentMin: Int, goalMin: Int, today: Int): StepDownPlan = StepDownPlan(
+        startMin = maxOf(goalMin, (currentMin + 4) / 5 * 5),
+        startDay = today,
+        amount = StepAmount.Percent(10),
+        floorMin = goalMin,
+        stepDow = Time.dow(today),
+    )
 }

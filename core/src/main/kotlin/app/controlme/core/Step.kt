@@ -25,6 +25,9 @@ sealed interface Event {
 
     /** ControlMe's service started, after a restart or a crash. */
     data class ServiceStarted(override val at: Long) : Event
+
+    /** You finished the setup walkthrough. From now on, looser changes wait (after the grace period). */
+    data class SetupFinished(override val at: Long) : Event
 }
 
 @Serializable
@@ -77,6 +80,24 @@ object Core {
     const val GAP_REPORT_MS = 2 * Time.MINUTE
 
     const val KEEP_DAYS = 60
+
+    /** After setup, changes start right away for this long, if the grace period is on. */
+    const val SETUP_GRACE_MS = 24 * Time.HOUR
+
+    /** How long looser changes can wait, in minutes. */
+    val DELAY_CHOICES = listOf(15, 30, 60, 2 * 60, 4 * 60, 8 * 60, 12 * 60, 24 * 60)
+
+    /** True while every change starts right away: before setup is done, and during the grace period. */
+    fun changesStartNow(state: State, at: Long): Boolean {
+        val done = state.setupDoneAt ?: return true
+        return state.rules.grace && at < done + SETUP_GRACE_MS
+    }
+
+    /** When the grace period ends, if it's running now. */
+    fun graceEndsAt(state: State, at: Long): Long? {
+        val done = state.setupDoneAt ?: return null
+        return if (changesStartNow(state, at)) done + SETUP_GRACE_MS else null
+    }
 
     fun overridesLeft(state: State, env: Env, at: Long): Int? {
         val budget = state.rules.overrides.weeklyBudget ?: return null
@@ -159,14 +180,14 @@ object Core {
             listOf(Effect.RefreshWidget),
         )
         is Event.PackageAdded ->
-            if (s.rules.app(e.pkg).group == Group.Banned) Decision(s, listOf(Effect.AskUninstall(e.pkg))) else Decision(s)
+            if (s.rules.effective(e.pkg).group == Group.Banned) Decision(s, listOf(Effect.AskUninstall(e.pkg))) else Decision(s)
         is Event.GuardedPage -> when (val p = e.page) {
             Page.ControlMeSettings ->
                 if (s.rules.guardSettings && !Gate.hasGrant(s, GrantTarget.Settings, e.at)) {
                     Decision(s, listOf(Effect.Guard(overridesLeft(s, env, e.at), canOverride(s, env, e.at))))
                 } else Decision(s)
             is Page.StoreListing ->
-                if (s.rules.app(p.pkg).group == Group.Banned) Decision(s, listOf(blockEffect(env, s, p.pkg, BlockReason.Banned, e.at)))
+                if (s.rules.effective(p.pkg).group == Group.Banned) Decision(s, listOf(blockEffect(env, s, p.pkg, BlockReason.Banned, e.at)))
                 else Decision(s)
         }
         is Event.BreatherDone -> Decision(
@@ -177,6 +198,7 @@ object Core {
         is Event.EditRules -> edit(env, s, e)
         is Event.CancelPending -> Decision(s.copy(pending = s.pending.filterNot { it.id == e.id }), listOf(Effect.RefreshWidget))
         is Event.ServiceStarted -> Decision(s)
+        is Event.SetupFinished -> Decision(if (s.setupDoneAt == null) s.copy(setupDoneAt = e.at) else s, listOf(Effect.RefreshWidget))
     }
 
     private fun foreground(env: Env, s: State, pkg: String, at: Long): Decision {
@@ -237,7 +259,7 @@ object Core {
                     s = s.copy(session = null, lastApp = null)
                 }
                 else -> {
-                    val r = s.rules.app(cur.pkg)
+                    val r = s.rules.effective(cur.pkg)
                     val every = (if (r.group == Group.Controlled) r.breakReminderMin else null)
                         ?: if (Usage.counts(s.rules, env, cur.pkg)) s.rules.breakReminderMin else null
                     if (every != null && every > 0 && at - (cur.lastReminderAt ?: cur.startedAt) >= every * Time.MINUTE) {
@@ -278,8 +300,8 @@ object Core {
         val next = Strictness.apply(s.rules, e.edit)
         val others = s.pending.filterNot { it.edit.key == e.edit.key }
         val dir = Strictness.compare(s.rules, next, today)
-        val delay = s.rules.loosenDelayHours * Time.HOUR
-        val out = if (dir != Dir.Looser || delay <= 0) {
+        val delay = s.rules.loosenDelayMin * Time.MINUTE
+        val out = if (dir != Dir.Looser || delay <= 0 || changesStartNow(s, e.at)) {
             applyNow(s, e.edit).copy(pending = others)
         } else {
             s.copy(pending = others + PendingChange(s.nextId, e.edit, e.at + delay), nextId = s.nextId + 1)

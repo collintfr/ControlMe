@@ -2,11 +2,14 @@ package app.controlme.engine
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.telecom.TelecomManager
 import android.view.inputmethod.InputMethodManager
+import app.controlme.core.AppCategory
 import app.controlme.core.Env
+import app.controlme.core.InstalledApp
 import app.controlme.core.GuardPatterns
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
@@ -26,6 +29,25 @@ class AppCatalog(private val context: Context) {
             .filter { it != context.packageName }
             .map { AppInfo(it, label(it)) }
             .sortedBy { it.label.lowercase() }
+    }
+
+    /** Launchable apps with the category their developer chose, for group suggestions. */
+    fun installedApps(): List<InstalledApp> = launchable().map { a ->
+        val cat = runCatching { pm.getApplicationInfo(a.pkg, 0).category }.getOrDefault(ApplicationInfo.CATEGORY_UNDEFINED)
+        InstalledApp(a.pkg, a.label, category(cat))
+    }
+
+    private fun category(c: Int): AppCategory? = when (c) {
+        ApplicationInfo.CATEGORY_GAME -> AppCategory.Game
+        ApplicationInfo.CATEGORY_AUDIO -> AppCategory.Audio
+        ApplicationInfo.CATEGORY_VIDEO -> AppCategory.Video
+        ApplicationInfo.CATEGORY_IMAGE -> AppCategory.Image
+        ApplicationInfo.CATEGORY_SOCIAL -> AppCategory.Social
+        ApplicationInfo.CATEGORY_NEWS -> AppCategory.News
+        ApplicationInfo.CATEGORY_MAPS -> AppCategory.Maps
+        ApplicationInfo.CATEGORY_PRODUCTIVITY -> AppCategory.Productivity
+        ApplicationInfo.CATEGORY_ACCESSIBILITY -> AppCategory.Accessibility
+        else -> null
     }
 
     fun label(pkg: String): String = labels.getOrPut(pkg) {

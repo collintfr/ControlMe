@@ -29,7 +29,7 @@ object Summary {
             } else state
         } ?: state
         val apps = s.usage[day].orEmpty().map { (pkg, ms) ->
-            val r = s.rules.app(pkg)
+            val r = s.rules.effective(pkg)
             AppUse(pkg, ms, Limits.appMin(s, day, pkg), Usage.counts(s.rules, env, pkg), r.group, Usage.opens(s, day, pkg),
                 if (r.group == Group.Controlled) r.maxOpensPerDay else null)
         }.filter { it.pkg != env.self && it.pkg !in env.alwaysAllowed }.sortedByDescending { it.usedMs }
@@ -48,6 +48,10 @@ object Summary {
             pending = s.pending.sortedBy { it.effectiveAt },
         )
     }
+
+    /** Average daily time in apps that count toward your total, from Android's usage history. */
+    fun avgCounted(rules: Rules, env: Env, avgMsPerDay: Map<String, Long>): Long =
+        avgMsPerDay.filterKeys { Usage.counts(rules, env, it) }.values.sum()
 
     /** Weekly limits for the plan chart: past weeks and the weeks ahead. */
     fun planWeeks(plan: StepDownPlan, record: PlanRecord?, today: Int, weeks: Int = 8): List<Pair<Int, Int>> {

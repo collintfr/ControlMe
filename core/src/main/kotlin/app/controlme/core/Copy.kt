@@ -53,7 +53,7 @@ object Copy {
     fun openIn(app: String, sec: Int) = if (sec > 0) "Open $app in $sec seconds" else "Open $app"
 
     // Blocks
-    fun blockTitle(reason: BlockReason, app: String, limitMin: Int?): String = when (reason) {
+    fun blockTitle(reason: BlockReason, app: String, limitMin: Int?, group: String? = null): String = when (reason) {
         BlockReason.Banned -> "You banned $app."
         BlockReason.Lockdown -> "Sleep lockdown is on."
         BlockReason.OutsideAllowedTimes -> "$app is closed right now."
@@ -61,6 +61,7 @@ object Copy {
         BlockReason.NeedsOverride -> "Earn an override to open $app."
         BlockReason.AppLimit -> "You've used your ${limitMin?.let { minutes(it.toLong()) } ?: "time"} on $app."
         BlockReason.DailyTotal -> "You've used your ${limitMin?.let { minutes(it.toLong()) } ?: "time"} for today."
+        BlockReason.GroupLimit -> "You've used your ${limitMin?.let { minutes(it.toLong()) } ?: "time"} on ${group ?: app}."
     }
 
     fun blockBody(reason: BlockReason, opensAgainAt: Long?, zone: ZoneId): String {
@@ -72,6 +73,7 @@ object Copy {
             BlockReason.OpensUsedUp, BlockReason.AppLimit -> "It opens again at ${again ?: "12:00 AM"}."
             BlockReason.NeedsOverride -> "You chose to earn every open of this app."
             BlockReason.DailyTotal -> "Apps that count toward your total are paused until ${again ?: "12:00 AM"}. Other apps still work."
+            BlockReason.GroupLimit -> "The apps in this group share one limit. They open again at ${again ?: "12:00 AM"}."
         }
     }
 
@@ -136,7 +138,7 @@ object Copy {
 
     // Rules and changes
     const val LOOSER_WAIT = "Looser rules start in 24 hours. Stricter rules start right away."
-    fun looserWait(hours: Int) = "Looser rules start in $hours hours. Stricter rules start right away."
+    fun looserWait(min: Int) = "Looser rules start in ${minutes(min.toLong())}. Stricter rules start right away."
     const val WAITING = "Waiting to start"
     fun startsAt(at: Long, zone: ZoneId) = "Starts ${dayFmtShort(at, zone)} at ${clock(at, zone)}."
     const val START_NOW = "Start now with an override"
@@ -157,7 +159,9 @@ object Copy {
         is Edit.SetLockdown -> if (e.lockdown.enabled) "New sleep lockdown times" else "Turn off sleep lockdown"
         is Edit.SetOverrides -> "New override settings"
         is Edit.SetBreakReminder -> "Break reminder: " + (e.minutes?.let { "every ${minutes(it.toLong())}" } ?: "off")
-        is Edit.SetLoosenDelay -> "Wait for looser rules: ${e.hours} hours"
+        is Edit.SetLoosenDelay -> "Wait for looser rules: ${minutes(e.minutes.toLong())}"
+        is Edit.SetGrace -> if (e.on) "Turn on the grace period" else "Turn off the grace period"
+        is Edit.SetGroup -> e.group?.let { "${it.name}: new rules" } ?: "Remove a group"
         is Edit.SetGuard -> if (e.on) "Guard ControlMe in Settings" else "Stop guarding ControlMe in Settings"
     }
 
@@ -220,7 +224,7 @@ object Copy {
     fun every(min: Int): String = "Every ${minutes(min.toLong())}"
     fun span(start: Int, end: Int): String = "${hm(start)} to ${hm(end)}"
     fun remindBefore(min: Int): String = "A notice ${minutes(min.toLong())} before lockdown starts"
-    fun lockdownDelayNote(hours: Int): String = "Shorter or fewer lockdowns start in $hours hours. Longer ones start right away."
+    fun lockdownDelayNote(min: Int): String = "Shorter or fewer lockdowns start in ${minutes(min.toLong())}. Longer ones start right away."
     fun version(v: String): String = "Version $v"
     fun removeAllRules(label: String): String = "Remove all rules for $label"
     fun planNow(limitMin: Int, floorMin: Int): String = "Now ${minutes(limitMin.toLong())} a day, stopping at ${minutes(floorMin.toLong())}"
@@ -368,4 +372,128 @@ object Copy {
         "Come back here and tap Turn on again.",
     )
     const val OPEN_APP_INFO = "Open App info"
+
+    // Suggested app groups
+    const val GROUP_SOCIAL = "Social"
+    const val GROUP_VIDEO = "Video"
+    const val GROUP_GAMES = "Games"
+    const val GROUP_NEWS = "News and reading"
+    const val GROUP_SHOPPING = "Shopping"
+    const val GROUP_MESSAGES = "Messages and calls"
+    const val GROUP_MAPS = "Maps and rides"
+    const val GROUP_MUSIC = "Music and podcasts"
+    const val GROUP_WORK = "Work and tools"
+
+    // App groups
+    fun graceNote(endsAt: Long, zone: ZoneId, delayMin: Int) =
+        "Until ${dayFmtShort(endsAt, zone)} at ${clock(endsAt, zone)}, every change starts right away. After that, looser rules wait ${minutes(delayMin.toLong())}."
+    fun inGroup(name: String) = "In $name"
+    fun followsGroup(name: String) = "This app follows $name's rules. Set its own rules below to replace them."
+    fun ownRulesReplace(name: String) = "This app's own rules replace $name's rules."
+    const val OWN_RULES = "This app's own rules"
+    const val GROUP_HELP_NORMAL = "These apps have no rules. Their time counts toward your daily total."
+    const val GROUP_HELP_CONTROLLED = "You choose how these apps can be used."
+    const val GROUP_HELP_BANNED = "ControlMe blocks these apps and asks you to uninstall them."
+    const val GROUP_HELP_NOT_COUNTED = "Time in these apps doesn't count toward your daily total."
+    const val GROUP_HELP_ESSENTIAL = "These apps always open, even during sleep lockdown."
+    const val GROUPS = "Groups"
+    const val ADD_A_GROUP = "+ Add a group"
+    const val NEW_GROUP = "New group"
+    const val HOW_THE_LIMIT_WORKS = "How the limit works"
+    const val SHARED = "Shared"
+    const val SHARED_HELP = "All the apps share one limit. 40m on one app leaves less time for the others."
+    const val EACH_APP_HELP = "Each app gets the full limit."
+    const val APPS_IN_GROUP = "Apps in this group"
+    const val NO_APPS_IN_GROUP = "No apps yet."
+    const val ADD_APPS = "+ Add apps"
+    const val REMOVE = "Remove"
+    const val HAS_OWN_RULES = "Has its own rules"
+    const val RENAME = "Rename"
+    const val GROUP_NAME = "Group name"
+    const val DELETE_GROUP = "Delete this group"
+    const val DELETE_GROUP_TITLE = "Delete this group?"
+    const val DELETE_GROUP_BODY = "Its apps go back to having no group. Apps with their own rules keep them."
+    const val DELETE = "Delete"
+    const val ADD = "Add"
+    fun appCount(n: Int) = if (n == 1) "1 app" else "$n apps"
+    fun nowIn(name: String) = "Now in $name"
+    fun groupSummary(r: AppRules, mode: GroupMode, apps: Int): String {
+        val rules = rulesSummary(r, plan = false)
+        val shared = if (r.group == Group.Controlled && (r.dailyLimitMin != null || r.maxOpensPerDay != null)) {
+            if (mode == GroupMode.Shared) " · shared" else " · each app"
+        } else ""
+        return "${appCount(apps)} · $rules$shared"
+    }
+    fun perDay(ms: Long) = "${duration(ms)} a day"
+
+    // Setup walkthrough
+    const val BACK = "Back"
+    const val NEXT = "Next"
+    const val SKIP = "Skip"
+    const val FINISH = "Finish"
+    const val W_START = "Start"
+    const val W_WELCOME_TITLE = "Let's set up ControlMe"
+    const val W_WELCOME_SUB = "It takes about 5 minutes."
+    val W_WELCOME_POINTS = listOf(
+        "Turn on what ControlMe needs to work.",
+        "ControlMe sorts your apps into groups, like Social and Games. You choose each group's rules.",
+        "Pick a daily goal, a bedtime, and how you can earn more time.",
+        "Choose how long looser changes must wait after setup.",
+    )
+    const val W_WELCOME_NOTE = "Everything you set now starts right away. You can change it all later."
+    const val W_PERMISSIONS_TITLE = "Turn on protection"
+    const val W_PERMISSIONS_SUB = "You must turn on steps 1 and 2. The rest are optional."
+    const val W_USAGE_TITLE = "See how you use your phone"
+    const val W_USAGE_SUB = "Optional"
+    const val W_USAGE_WHY = "Android keeps a record of how long you use each app. With usage access, ControlMe reads your last 7 days and suggests limits that fit."
+    const val W_USAGE_ALLOW = "Allow usage access"
+    const val W_USAGE_HOW = "In the list, tap ControlMe, then turn on Permit usage access. Then come back here."
+    const val W_USAGE_OPTIONAL = "ControlMe only reads this on your phone. Nothing leaves your phone."
+    fun youUseAbout(ms: Long) = "You use about ${duration(ms)} a day on apps that count."
+    const val W_GROUPS_TITLE = "Your app groups"
+    const val W_GROUPS_SUB = "ControlMe sorted your apps. Tap a group to change its rules or its apps."
+    const val W_NOT_IN_GROUP = "Not in a group"
+    const val W_NOT_IN_GROUP_HELP = "These apps have no rules, and their time counts toward your daily total. Tap one to put it in a group."
+    const val W_PUT_IN_GROUP = "Add to group"
+    fun putInGroup(app: String) = "Put $app in a group"
+    const val W_TOTAL_TITLE = "Your daily goal"
+    const val W_TOTAL_SUB = "How much phone time do you want each day?"
+    const val W_TOTAL_HELP = "This counts every app except the ones you made Essential or Not counted. When you reach it, those apps pause until midnight."
+    const val W_STEP_TITLE = "Get there step by step"
+    fun stepToward(fromMin: Int, goalMin: Int) =
+        "Start at ${minutes(((fromMin + 4) / 5 * 5).toLong())} and drop 10% each week until you reach ${minutes(goalMin.toLong())}."
+    const val W_LOCKDOWN_TITLE = "Sleep lockdown"
+    const val W_LOCKDOWN_SUB = "Put your phone to bed when you do."
+    const val W_BEDTIME = "Bedtime to wake-up"
+    const val W_LOCKDOWN_NO_ESSENTIAL = "Only essential apps open during lockdown. Your phone app always works."
+    fun stillOpen(groups: List<String>) = "During lockdown, these still open: ${groups.joinToString(", ")}. Your phone app always works."
+    const val W_OVERRIDES_TITLE = "Earning more time"
+    const val W_OVERRIDES_SUB = "When you hit a limit, you can earn more time with an override."
+    const val W_OVERRIDES_NOTE = "Every override takes the same effort. When you finish one, you choose how much time you need."
+    const val W_SPEED_TITLE = "How fast can rules get looser?"
+    const val W_SPEED_SUB = "This stops you from undoing your rules in a weak moment."
+    const val W_SPEED_HELP = "When you make a rule looser, ControlMe waits this long before it starts. Stricter rules always start right away."
+    const val W_GRACE_TITLE = "24-hour grace period"
+    const val W_GRACE_HELP = "For 24 hours after setup, every change starts right away, so you can tune your rules."
+    const val W_SPEED_NOTE = "You can make the wait longer at any time. Making it shorter waits too."
+    const val W_DONE_TITLE = "You're all set"
+    const val W_DONE_SUB = "Here's what you set up."
+    const val W_DONE_GRACE = "For the next 24 hours, every change starts right away. After that, looser changes wait."
+    fun setupSummary(r: Rules): List<String> = buildList {
+        add(if (r.groups.isEmpty()) "No app groups" else "${r.groups.size} app groups: ${r.groups.values.joinToString(", ") { it.name }}")
+        val goal = r.totalPlan?.floorMin ?: r.dailyTotalMin
+        add(when {
+            goal == null -> "No daily goal"
+            r.totalPlan != null -> "Daily goal: ${minutes(goal.toLong())}, step by step"
+            else -> "Daily goal: ${minutes(goal.toLong())}"
+        })
+        add(if (r.lockdown.enabled) "Sleep lockdown: ${hm(r.lockdown.window.start)} to ${hm(r.lockdown.window.end)}" else "No sleep lockdown")
+        add(r.overrides.weeklyBudget?.let { "$it overrides a week" } ?: "No limit on overrides")
+        add("Looser changes wait ${minutes(r.loosenDelayMin.toLong())}")
+    }
+
+    // Settings: change speed
+    const val GRACE_PERIOD = "Grace period"
+    fun graceUntil(at: Long, zone: ZoneId) = "On until ${dayFmtShort(at, zone)} at ${clock(at, zone)}"
+    const val GRACE_OVER = "Over"
 }

@@ -1,5 +1,7 @@
 package app.controlme.ui.screens
 
+import app.controlme.engine
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -23,6 +25,7 @@ fun SettingsScreen(protection: Protection.Status, go: (Route) -> Unit) {
     val state = rememberState()
     val r = state.rules
     val o = r.overrides
+    val now = rememberNow()
     var pick by remember { mutableStateOf<SPick?>(null) }
     val scope = rememberCoroutineScope()
     val update by Updater.status.collectAsState()
@@ -47,14 +50,22 @@ fun SettingsScreen(protection: Protection.Status, go: (Route) -> Unit) {
 
         SectionLabel(Copy.RULES)
         CardBox {
-            Row2(Copy.WAIT_BEFORE_LOOSER_RULES_START, "${r.loosenDelayHours} hours", Palette.Accent, onClick = { pick = SPick.Delay })
+            Row2(Copy.WAIT_BEFORE_LOOSER_RULES_START, Copy.minutes(r.loosenDelayMin.toLong()), Palette.Accent, onClick = { pick = SPick.Delay })
+            val graceEnds = Core.graceEndsAt(state, now)
+            if (graceEnds != null) {
+                LineDivider()
+                Row2(Copy.GRACE_PERIOD, Copy.graceUntil(graceEnds, context.engine.env.zone)) {
+                    Switch(true, { context.edit(Edit.SetGrace(false)) })
+                }
+            }
             LineDivider()
             Row2(Copy.BREAK_REMINDER_FOR_ALL_APPS, r.breakReminderMin?.let { Copy.every(it) } ?: Copy.OFF, Palette.Accent, onClick = { pick = SPick.Break })
             LineDivider()
             Row2(Copy.SLEEP_LOCKDOWN, if (r.lockdown.enabled) Copy.span(r.lockdown.window.start, r.lockdown.window.end) else Copy.OFF, Palette.Accent,
                 onClick = { go(Route.Lockdown) })
             LineDivider()
-            Row2(Copy.ESSENTIAL_APPS, "${r.apps.count { it.value.group == Group.Essential }} apps", Palette.Accent, onClick = { go(Route.Lockdown) })
+            val essential = (r.apps.keys + r.groups.values.flatMap { it.apps }).count { r.effective(it).group == Group.Essential }
+            Row2(Copy.ESSENTIAL_APPS, Copy.appCount(essential), Palette.Accent, onClick = { go(Route.Lockdown) })
         }
 
         SectionLabel(Copy.OVERRIDES)
@@ -105,14 +116,14 @@ fun SettingsScreen(protection: Protection.Status, go: (Route) -> Unit) {
                 }
             }
         }
-        InfoNote(Copy.looserWait(r.loosenDelayHours), Palette.Accent)
+        WaitNote(state)
         Spacer(Modifier.height(24.dp))
     }
 
     val close = { pick = null }
     when (pick) {
-        SPick.Delay -> NumberDialog(Copy.WAIT_BEFORE_LOOSER_RULES_START, r.loosenDelayHours, 1..72, 1, { "$it hours" }, null, close) {
-            context.edit(Edit.SetLoosenDelay(it!!)); close()
+        SPick.Delay -> ChoiceDialog(Copy.WAIT_BEFORE_LOOSER_RULES_START, Core.DELAY_CHOICES, r.loosenDelayMin, { Copy.minutes(it.toLong()) }, close) {
+            context.edit(Edit.SetLoosenDelay(it)); close()
         }
         SPick.Break -> NumberDialog(Copy.BREAK_REMINDER_FOR_ALL_APPS, r.breakReminderMin, 5..120, 5, { Copy.every(it) }, Copy.OFF, close) {
             context.edit(Edit.SetBreakReminder(it)); close()
