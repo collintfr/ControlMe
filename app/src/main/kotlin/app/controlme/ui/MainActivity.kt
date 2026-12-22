@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (intent.getBooleanExtra(EXTRA_SORT_NEW, false)) sortRequest.value = true
+        Palette.load(this)
         enableEdgeToEdge()
         setContent { ControlMeTheme { App() } }
     }

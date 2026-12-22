@@ -64,7 +64,7 @@ object Widgets {
     }
 }
 
-private val bg = ColorProvider(Color(0xEE14171D))
+private val bg get() = ColorProvider(Palette.Surface.copy(alpha = 0.93f))
 private fun text(c: Color, size: Int, bold: Boolean = false) =
     TextStyle(color = ColorProvider(c), fontSize = size.sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, textAlign = TextAlign.Center)
 
@@ -114,7 +114,7 @@ class SmallWidget : GlanceAppWidget() {
     }
 }
 
-/** Your ring and a list of today's apps that scrolls. It starts 1 row tall, and shows more apps when you make it taller. */
+/** Your ring and a list of today's apps that scrolls. It starts at 2 x 2. A narrow one puts the ring above the list; a wide or short one puts them side by side. */
 class MediumWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
 
@@ -128,13 +128,29 @@ class MediumWidget : GlanceAppWidget() {
 
     @Composable
     private fun Medium(t: Today, apps: List<AppUse>, labels: Map<String, String>, zone: java.time.ZoneId) {
-        val room = LocalSize.current.height
+        val (width, room) = LocalSize.current.let { it.width to it.height }
         // Android can't make a widget shorter than 1 home screen row, and rows can be much taller than the ring.
         // At 1 row, the card is only as tall as the ring, and the rest of the row stays see-through.
-        val oneRow = room < ONE_ROW_MAX
-        val height = if (oneRow) minOf(room, CARD_HEIGHT) else room
+        val stacked = width < WIDE_MIN && room >= STACK_MIN
+        val height = if (!stacked && room < ONE_ROW_MAX) minOf(room, CARD_HEIGHT) else room
         Box(GlanceModifier.fillMaxSize().clickable(open), contentAlignment = Alignment.Center) {
-            Card(t, apps, labels, zone, height)
+            if (stacked) Stacked(t, apps, labels, zone) else Card(t, apps, labels, zone, height)
+        }
+    }
+
+    @Composable
+    private fun Stacked(t: Today, apps: List<AppUse>, labels: Map<String, String>, zone: java.time.ZoneId) {
+        Column(GlanceModifier.fillMaxSize().background(bg).cornerRadius(24.dp).padding(horizontal = 12.dp, vertical = 10.dp).clickable(open)) {
+            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Image(ImageProvider(Widgets.ring(t.share, if (t.share >= 1f) Palette.Warn else Palette.Accent, 132)), null, GlanceModifier.size(44.dp))
+                Spacer(GlanceModifier.width(10.dp))
+                Column {
+                    Text(Copy.duration(t.leftMs ?: t.usedMs), style = text(Palette.Text, 18, true), maxLines = 1)
+                    Text(if (t.leftMs != null) Copy.WIDGET_LEFT else Copy.WIDGET_TODAY, style = text(Palette.Muted, 11), maxLines = 1)
+                }
+            }
+            Spacer(GlanceModifier.height(6.dp))
+            AppList(t, apps, labels, zone, GlanceModifier.fillMaxWidth().defaultWeight())
         }
     }
 
@@ -147,14 +163,19 @@ class MediumWidget : GlanceAppWidget() {
         ) {
             RingWithTime(t, minOf(height - 8.dp, 96.dp))
             Spacer(GlanceModifier.width(10.dp))
-            LazyColumn(GlanceModifier.defaultWeight().fillMaxHeight()) {
-                val lock = t.lockdownNow
-                val next = t.lockdownNext
-                if (lock != null) item { Note(Copy.widgetLockdownUntil(lock.endsAt, zone), Palette.Accent) }
-                if (apps.isEmpty()) item { Note(Copy.NO_APP_TIME_YET_TODAY, Palette.Muted) }
-                items(apps) { AppLine(it, labels[it.pkg] ?: it.pkg) }
-                if (lock == null && next != null) item { Note(Copy.lockdownAt(next.startsAt, zone), Palette.Muted) }
-            }
+            AppList(t, apps, labels, zone, GlanceModifier.defaultWeight().fillMaxHeight())
+        }
+    }
+
+    @Composable
+    private fun AppList(t: Today, apps: List<AppUse>, labels: Map<String, String>, zone: java.time.ZoneId, modifier: GlanceModifier) {
+        LazyColumn(modifier) {
+            val lock = t.lockdownNow
+            val next = t.lockdownNext
+            if (lock != null) item { Note(Copy.widgetLockdownUntil(lock.endsAt, zone), Palette.Accent) }
+            if (apps.isEmpty()) item { Note(Copy.NO_APP_TIME_YET_TODAY, Palette.Muted) }
+            items(apps) { AppLine(it, labels[it.pkg] ?: it.pkg) }
+            if (lock == null && next != null) item { Note(Copy.lockdownAt(next.startsAt, zone), Palette.Muted) }
         }
     }
 
@@ -181,7 +202,9 @@ class MediumWidget : GlanceAppWidget() {
 
     private companion object {
         const val MAX_APPS = 20
-        val ONE_ROW_MAX = 150.dp
+        val ONE_ROW_MAX = 130.dp
+        val WIDE_MIN = 240.dp
+        val STACK_MIN = 110.dp
         val CARD_HEIGHT = 64.dp
     }
 }

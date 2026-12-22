@@ -44,7 +44,7 @@ fun CoverScreen(request: CoverRequest, onLeave: () -> Unit, onFinish: () -> Unit
     val earn: (OverrideTarget, String, ChallengeKind) -> Unit = { t, w, k -> stage = Stage.Challenge(k, t, w) }
 
     Box(
-        Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color1, Palette.Bg), radius = 1400f))
+        Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Palette.Glow, Palette.Bg), radius = 1400f))
             .systemBarsPadding().padding(24.dp),
     ) {
         when (val s = stage) {
@@ -70,8 +70,6 @@ fun CoverScreen(request: CoverRequest, onLeave: () -> Unit, onFinish: () -> Unit
         }
     }
 }
-
-private val Color1 = androidx.compose.ui.graphics.Color(0xFF1D2350)
 
 @Composable
 private fun BreatherScreen(r: CoverRequest.Breather, onClose: () -> Unit, onOpen: () -> Unit) {
