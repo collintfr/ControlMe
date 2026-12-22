@@ -1,0 +1,61 @@
+package app.controlme.ui.cover
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.controlme.ui.theme.ControlMeTheme
+
+/** Shows the breather, block screens, the Settings guard, and override challenges, on top of everything. */
+class CoverActivity : ComponentActivity() {
+    private var request by mutableStateOf<CoverRequest?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        request = read(intent)
+        setContent {
+            ControlMeTheme {
+                val r = request
+                if (r != null) {
+                    BackHandler { leave(r) }
+                    CoverScreen(r, onLeave = { leave(r) }, onFinish = { finish() })
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        request = read(intent)
+    }
+
+    private fun read(i: Intent): CoverRequest? = i.getStringExtra(EXTRA)?.let { runCatching { CoverRequest.fromJson(it) }.getOrNull() }
+
+    /** Close: go to the home screen, so the blocked app stays out of view. */
+    private fun leave(r: CoverRequest) {
+        if (r !is CoverRequest.Earn) {
+            startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        finish()
+    }
+
+    companion object {
+        private const val EXTRA = "request"
+
+        fun show(context: Context, r: CoverRequest) {
+            context.startActivity(
+                Intent(context, CoverActivity::class.java)
+                    .putExtra(EXTRA, r.toJson())
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            )
+        }
+    }
+}

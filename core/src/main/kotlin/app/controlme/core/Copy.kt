@@ -1,0 +1,361 @@
+package app.controlme.core
+
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/**
+ * Every word the user sees. Follow the plain language rules in AGENTS.md:
+ * talk to "you", use active voice, short sentences, and common words.
+ */
+object Copy {
+    private val timeFmt = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
+    private val dayFmt = DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.US)
+
+    /** 102 minutes -> "1h 42m". 60 -> "1h". 48 -> "48m". */
+    fun minutes(min: Long): String {
+        val h = min / 60
+        val m = min % 60
+        return when {
+            h == 0L -> "${m}m"
+            m == 0L -> "${h}h"
+            else -> "${h}h ${m}m"
+        }
+    }
+
+    fun duration(ms: Long): String = minutes(ms / Time.MINUTE)
+    fun clock(at: Long, zone: ZoneId): String = timeFmt.format(Instant.ofEpochMilli(at).atZone(zone))
+    fun date(day: Int): String = dayFmt.format(java.time.LocalDate.ofEpochDay(day.toLong()))
+
+    // Today
+    fun usedOf(usedMs: Long, limitMin: Int?) = if (limitMin == null) "used today" else "of ${minutes(limitMin.toLong())}"
+    fun left(ms: Long) = "${duration(ms)} left"
+    fun nextStep(day: Int, min: Int) = "Your limit drops to ${minutes(min.toLong())} on ${date(day)}."
+    fun lockdownStarts(at: Long, zone: ZoneId) = "Sleep lockdown starts at ${clock(at, zone)}"
+    fun lockdownUntil(at: Long, zone: ZoneId) = "Only essential apps open until ${clock(at, zone)}."
+    fun overridesLeft(left: Int?, budget: Int?) =
+        if (left == null || budget == null) "You can use overrides any time." else "${budget - left} of $budget used"
+    fun gap(ms: Long) = "ControlMe was off for ${duration(ms)} today. Time in that gap wasn't counted."
+    const val NO_LIMIT = "No limit"
+    const val NOT_COUNTED = "Not counted"
+
+    // Breather
+    const val BREATHE_TITLE = "Take a breath."
+    const val BREATHE_SUB = "Breathe in as the circle grows."
+    fun opensToday(app: String, n: Int) = when (n) {
+        0 -> "This is your first time opening $app today."
+        1 -> "You've opened $app 1 time today."
+        else -> "You've opened $app $n times today."
+    }
+    const val STILL_WANT = "Do you still want to open it?"
+    fun close(app: String) = "Close $app"
+    fun openIn(app: String, sec: Int) = if (sec > 0) "Open $app in $sec seconds" else "Open $app"
+
+    // Blocks
+    fun blockTitle(reason: BlockReason, app: String, limitMin: Int?): String = when (reason) {
+        BlockReason.Banned -> "You banned $app."
+        BlockReason.Lockdown -> "Sleep lockdown is on."
+        BlockReason.OutsideAllowedTimes -> "$app is closed right now."
+        BlockReason.OpensUsedUp -> "You've opened $app as many times as you planned today."
+        BlockReason.NeedsOverride -> "Earn an override to open $app."
+        BlockReason.AppLimit -> "You've used your ${limitMin?.let { minutes(it.toLong()) } ?: "time"} on $app."
+        BlockReason.DailyTotal -> "You've used your ${limitMin?.let { minutes(it.toLong()) } ?: "time"} for today."
+    }
+
+    fun blockBody(reason: BlockReason, opensAgainAt: Long?, zone: ZoneId): String {
+        val again = opensAgainAt?.let { clock(it, zone) }
+        return when (reason) {
+            BlockReason.Banned -> "ControlMe won't open it. Uninstall it to clear it off your phone."
+            BlockReason.Lockdown -> if (again != null) "Only essential apps open until $again." else "Only essential apps open now."
+            BlockReason.OutsideAllowedTimes -> if (again != null) "It opens again at $again." else "It opens again at its next allowed time."
+            BlockReason.OpensUsedUp, BlockReason.AppLimit -> "It opens again at ${again ?: "12:00 AM"}."
+            BlockReason.NeedsOverride -> "You chose to earn every open of this app."
+            BlockReason.DailyTotal -> "Apps that count toward your total are paused until ${again ?: "12:00 AM"}. Other apps still work."
+        }
+    }
+
+    const val NEED_MORE = "Need more time?"
+    fun earnOverride(left: Int?) = when (left) {
+        null -> "Earn an override. Every override takes the same effort."
+        0 -> "You've used all your overrides this week. They come back on Monday."
+        1 -> "Earn an override. You have 1 left this week."
+        else -> "Earn an override. You have $left left this week."
+    }
+    const val CHOOSE_TIME_AFTER = "When you finish, you choose how much time you need."
+    const val UNINSTALL = "Uninstall"
+
+    // Challenges
+    fun challengeName(k: ChallengeKind) = when (k) {
+        ChallengeKind.Reason -> "Write your reason"
+        ChallengeKind.Slider -> "Move the slider"
+        ChallengeKind.TapOrder -> "Tap numbers in order"
+    }
+    fun challengeHint(k: ChallengeKind, s: OverrideSettings) = when (k) {
+        ChallengeKind.Reason -> "${s.reasonWords} words, no pasting"
+        ChallengeKind.Slider -> "Hit the number ${s.sliderRounds} times"
+        ChallengeKind.TapOrder -> "1 to 25, ${s.tapRounds} rounds"
+    }
+    fun whyNeed(app: String) = "Why do you need $app right now?"
+    fun wordCount(c: Challenges.ReasonCheck) = "${c.counted} of ${c.needed} words"
+    const val REASON_RULES = "You can't paste here. Words that repeat too often don't count."
+    fun reasonProblem(p: Challenges.ReasonProblem) = when (p) {
+        Challenges.ReasonProblem.TooShort -> "Keep writing."
+        Challenges.ReasonProblem.Pasted -> "You pasted text. Please type your reason."
+        Challenges.ReasonProblem.Repetitive -> "Too many words repeat. Please explain in your own words."
+    }
+    const val UNLOCK_FOR = "Unlock for"
+    const val PICK_ANY = "Pick the time you need."
+    fun round(n: Int, of: Int) = "Round $n of $of"
+    const val STOP_ON = "Stop the slider on"
+    fun letGo(n: Int) = "Let go when the slider shows $n. If you miss, you get a new number."
+    fun nextTap(n: Int) = "Next: $n"
+    const val TAP_RULES = "A wrong tap starts this round over. The numbers move each round."
+    fun unlock(app: String) = "Unlock $app"
+    const val CANCEL = "Cancel"
+    const val DONE = "Done"
+    const val START_OVER = "Start over"
+    const val CHALLENGE_DONE = "Challenge done."
+    const val OTHER = "Other"
+    const val SETTINGS_WHAT = "ControlMe's settings"
+    fun endLockdownFor(min: Int) = "End lockdown for ${minutes(min.toLong())}"
+    fun openSettingsFor(min: Int) = "Open settings for ${minutes(min.toLong())}"
+
+    // Lockdown
+    const val LOCKDOWN_ON = "Sleep lockdown is on"
+    fun lockdownEnds(endsAt: Long, now: Long, zone: ZoneId) = "Ends at ${clock(endsAt, zone)} · ${duration(endsAt - now)} left"
+    const val STILL_OPEN = "These apps still open"
+    const val EMERGENCY = "Emergency calls always work."
+    const val END_EARLY = "End lockdown early"
+    const val END_EARLY_NOTE = "Ending early takes an override."
+    fun lockdownSoon(at: Long, zone: ZoneId) = "Sleep lockdown starts at ${clock(at, zone)}. Start winding down."
+    fun lockdownStarted(endsAt: Long, zone: ZoneId) = "Sleep lockdown is on until ${clock(endsAt, zone)}. Only essential apps open."
+
+    // Break reminders
+    fun breakReminder(app: String, min: Int) = "You've been on $app for ${minutes(min.toLong())}. Time for a break?"
+
+    // Rules and changes
+    const val LOOSER_WAIT = "Looser rules start in 24 hours. Stricter rules start right away."
+    fun looserWait(hours: Int) = "Looser rules start in $hours hours. Stricter rules start right away."
+    const val WAITING = "Waiting to start"
+    fun startsAt(at: Long, zone: ZoneId) = "Starts ${dayFmtShort(at, zone)} at ${clock(at, zone)}."
+    const val START_NOW = "Start now with an override"
+    private fun dayFmtShort(at: Long, zone: ZoneId) = DateTimeFormatter.ofPattern("EEEE", Locale.US).format(Instant.ofEpochMilli(at).atZone(zone))
+
+    /** One line about a waiting change, like "YouTube: new rules". */
+    fun describe(e: Edit, label: (String) -> String): String = when (e) {
+        is Edit.SetApp -> "${label(e.pkg)}: " + when (e.rules.group) {
+            Group.Normal -> "remove rules"
+            Group.Controlled -> "new rules"
+            Group.Banned -> "ban"
+            Group.NotCounted -> "stop counting"
+            Group.Essential -> "make essential"
+        }
+        is Edit.SetDailyTotal -> "Daily total: " + (e.minutes?.let { minutes(it.toLong()) } ?: "no limit")
+        is Edit.SetTotalPlan -> if (e.plan == null) "Stop the step-down plan" else "New step-down plan"
+        is Edit.SetAppPlan -> "${label(e.pkg)}: " + if (e.plan == null) "stop the step-down plan" else "new step-down plan"
+        is Edit.SetLockdown -> if (e.lockdown.enabled) "New sleep lockdown times" else "Turn off sleep lockdown"
+        is Edit.SetOverrides -> "New override settings"
+        is Edit.SetBreakReminder -> "Break reminder: " + (e.minutes?.let { "every ${minutes(it.toLong())}" } ?: "off")
+        is Edit.SetLoosenDelay -> "Wait for looser rules: ${e.hours} hours"
+        is Edit.SetGuard -> if (e.on) "Guard ControlMe in Settings" else "Stop guarding ControlMe in Settings"
+    }
+
+    /** A short summary of an app's rules for lists. */
+    fun rulesSummary(r: AppRules, plan: Boolean): String = when (r.group) {
+        Group.Normal -> "No rules · Counts toward your total"
+        Group.Banned -> "Blocks on open · Asks you to uninstall"
+        Group.NotCounted -> "Doesn't count toward your total"
+        Group.Essential -> "Always opens, even in lockdown"
+        Group.Controlled -> buildList {
+            r.dailyLimitMin?.let { add("${minutes(it.toLong())} a day" + if (plan) ", stepping down" else "") }
+            r.breatherSec?.let { add("Wait ${it}s before opening") }
+            if (r.allowedTimes.isNotEmpty()) add("Only " + r.allowedTimes.joinToString { "${hm(it.start)}–${hm(it.end)}" })
+            r.maxOpensPerDay?.let { add("Up to $it opens a day") }
+            if (r.overrideEveryOpen) add("Earn every open with an override")
+            r.breakReminderMin?.let { add("Break every ${minutes(it.toLong())}") }
+            if (!r.countsTowardTotal) add("Not counted")
+        }.joinToString(" · ").ifEmpty { "No rules turned on yet" }
+    }
+
+    /** 1140 -> "7:00 PM". */
+    fun hm(minuteOfDay: Int): String {
+        val h = minuteOfDay / 60
+        val m = minuteOfDay % 60
+        val h12 = if (h % 12 == 0) 12 else h % 12
+        return "%d:%02d %s".format(h12, m, if (h < 12) "AM" else "PM")
+    }
+
+    val dayLetters = listOf("M", "T", "W", "T", "F", "S", "S")
+    val dayNames = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+    // Guard
+    const val GUARD_TITLE = "ControlMe guards this page"
+    const val GUARD_BODY = "Changes here could turn off your limits. To keep going, earn an override."
+    const val GO_BACK = "Go back"
+    const val EARN = "Earn an override"
+    fun overridesLeftLine(left: Int?) = when (left) {
+        null -> "Overrides have no weekly limit."
+        1 -> "You have 1 override left this week."
+        else -> "You have $left overrides left this week."
+    }
+
+    // Banned install
+    fun bannedInstalled(app: String) = "You banned $app. Tap to uninstall it."
+
+    // Updates
+    const val UP_TO_DATE = "You have the newest version."
+    const val CANT_CHECK = "Can't check for updates right now. Try again later."
+    fun updateReady(v: String) = "Version $v is ready"
+    fun youHave(v: String) = "You have $v"
+    const val UPDATE = "Update"
+    const val CHECK_NOW = "Check now"
+    const val DOWNLOAD_FAILED = "The download didn't finish. Try again later."
+    const val BAD_FILE = "The update file didn't match. ControlMe didn't install it."
+
+    // Protection
+    const val PROTECTION_OFF = "ControlMe can't see which app is open. Turn on Accessibility for ControlMe."
+
+    // Strings with values, used in the app screens
+    fun every(min: Int): String = "Every ${minutes(min.toLong())}"
+    fun span(start: Int, end: Int): String = "${hm(start)} to ${hm(end)}"
+    fun remindBefore(min: Int): String = "A notice ${minutes(min.toLong())} before lockdown starts"
+    fun lockdownDelayNote(hours: Int): String = "Shorter or fewer lockdowns start in $hours hours. Longer ones start right away."
+    fun version(v: String): String = "Version $v"
+    fun removeAllRules(label: String): String = "Remove all rules for $label"
+    fun planNow(limitMin: Int, floorMin: Int): String = "Now ${minutes(limitMin.toLong())} a day, stopping at ${minutes(floorMin.toLong())}"
+    fun planNextStep(day: Int, min: Int): String = "Next step: ${date(day)} → ${minutes(min.toLong())} a day"
+    fun pauseHelp(days: Int): String = "Skip next week's step if I go over my limit on $days or more days."
+    fun stopLine(floorMin: Int): String = "Green line: stop at ${minutes(floorMin.toLong())}"
+    fun openedOf(opens: Int, max: Int): String = "Opened $opens of $max times"
+    fun endsAt(at: Long, zone: ZoneId): String = "Ends ${clock(at, zone)}"
+    fun widgetLockdownUntil(at: Long, zone: ZoneId): String = "Lockdown until ${clock(at, zone)}"
+    fun lockdownAt(at: Long, zone: ZoneId): String = "Lockdown at ${clock(at, zone)}"
+
+    // App screens
+    const val TIME_FOR_A_BREAK = "Time for a break?"
+    const val SLEEP_LOCKDOWN_SOON = "Sleep lockdown soon"
+    const val BANNED_APP_INSTALLED = "Banned app installed"
+    const val NO_OVERRIDES_LEFT = "No overrides left"
+    const val REMINDERS = "Reminders"
+    const val BREAK_REMINDERS_AND_SLEEP_LOCKDOWN = "Break reminders and sleep lockdown notices."
+    const val ALERTS = "Alerts"
+    const val BANNED_APPS_YOU_INSTALLED_AND = "Banned apps you installed, and problems with ControlMe."
+    const val UPDATES = "Updates"
+    const val NEW_VERSIONS_OF_CONTROLME = "New versions of ControlMe."
+    const val SAVE = "Save"
+    const val STARTS = "Starts"
+    const val ENDS = "Ends"
+    const val TODAY = "Today"
+    const val APPS = "Apps"
+    const val PLAN = "Plan"
+    const val SETTINGS = "Settings"
+    const val RULES_TURN_ON_ANY_YOU = "Rules · Turn on any you want"
+    const val DAILY_TIME_LIMIT = "Daily time limit"
+    const val OFF = "Off"
+    const val WAIT_BEFORE_OPENING = "Wait before opening"
+    const val ALLOWED_TIMES = "Allowed times"
+    const val ANY_TIME = "Any time"
+    const val OPENS_PER_DAY = "Opens per day"
+    const val EARN_EVERY_OPEN = "Earn every open"
+    const val NEEDS_AN_OVERRIDE_EACH_TIME = "Needs an override each time"
+    const val BREAK_REMINDER = "Break reminder"
+    const val COUNTS_TOWARD_DAILY_TOTAL = "Counts toward daily total"
+    const val ADDS_TO_YOUR_DAILY_TOTAL = "Adds to your daily total"
+    const val DOESN_T_ADD_TO_YOUR = "Doesn't add to your total"
+    const val STEP_DOWN_PLAN = "Step-down plan"
+    const val ON_THIS_APP_S_LIMIT = "On: this app's limit drops each week"
+    const val OFF_LOWER_THIS_APP_S = "Off: lower this app's limit each week"
+    const val NO_RULES = "No rules"
+    const val CONTROLLED = "Controlled"
+    const val BANNED = "Banned"
+    const val ESSENTIAL = "Essential"
+    const val THIS_APP_HAS_NO_RULES = "This app has no rules. Its time counts toward your daily total."
+    const val YOU_CHOOSE_HOW_THIS_APP = "You choose how this app can be used."
+    const val CONTROLME_BLOCKS_THIS_APP_AND = "ControlMe blocks this app and asks you to uninstall it."
+    const val THIS_APP_S_TIME_DOESN = "This app's time doesn't count toward your daily total."
+    const val THIS_APP_ALWAYS_OPENS_EVEN = "This app always opens, even during sleep lockdown."
+    const val SEARCH_APPS = "Search apps"
+    const val ALL = "All"
+    const val SLEEP_LOCKDOWN = "Sleep lockdown"
+    const val TURN_ON_SLEEP_LOCKDOWN = "Turn on sleep lockdown"
+    const val ONLY_ESSENTIAL_APPS_OPEN_DURING = "Only essential apps open during these hours"
+    const val DAYS = "Days"
+    const val THE_DAYS_LOCKDOWN_STARTS_ON = "The days lockdown starts on."
+    const val TIMES = "Times"
+    const val REMIND_ME_BEFORE = "Remind me before"
+    const val NO_REMINDER = "No reminder"
+    const val APPS_THAT_STILL_OPEN = "Apps that still open"
+    const val NO_ESSENTIAL_APPS_YET_YOUR = "No essential apps yet. Your phone app always works."
+    const val ADD_AN_APP = "+ Add an app"
+    const val LOCKDOWN_TIMES = "Lockdown times"
+    const val ADD_AN_ESSENTIAL_APP = "Add an essential app"
+    const val DAILY_TOTAL = "Daily total"
+    const val EACH_APP = "Each app"
+    const val SET_AN_APP_TO_CONTROLLED = "Set an app to Controlled on the Apps tab to give it a plan."
+    const val NO_PLAN = "No plan"
+    const val STEP_DOWN_A_LITTLE_EACH = "Step down a little each week"
+    const val YOUR_LIMIT_DROPS_ON_THE = "Your limit drops on the same day each week until it reaches a stopping point. Small steps are easier to keep."
+    const val START_A_PLAN = "Start a plan"
+    const val DAILY_LIMIT_BY_WEEK = "Daily limit by week"
+    const val YOU_VE_REACHED_YOUR_STOPPING = "You've reached your stopping point."
+    const val START_AT = "Start at"
+    const val STEP_DOWN_BY = "Step down by"
+    const val USE_MINUTES = "Use minutes"
+    const val USE_PERCENT = "Use percent"
+    const val STOP_AT = "Stop at"
+    const val STEP_DOWN_DAY = "Step-down day"
+    const val PAUSE_IF_I_GO_OVER = "Pause if I go over"
+    const val KEEP_STEPPING_DOWN_EVEN_IF = "Keep stepping down even if I go over."
+    const val STOP_THIS_PLAN = "Stop this plan"
+    const val PAUSE_AFTER_THIS_MANY_DAYS = "Pause after this many days over"
+    const val PROTECTION = "Protection"
+    const val ACCESSIBILITY = "Accessibility"
+    const val NEEDED_TO_SEE_WHICH_APP = "Needed to see which app is open"
+    const val DEVICE_ADMIN = "Device admin"
+    const val STOPS_CONTROLME_FROM_BEING_UNINSTALLED = "Stops ControlMe from being uninstalled"
+    const val NOTIFICATIONS = "Notifications"
+    const val FOR_BREAK_REMINDERS_AND_LOCKDOWN = "For break reminders and lockdown notices"
+    const val BATTERY = "Battery"
+    const val KEEPS_ANDROID_FROM_STOPPING_CONTROLME = "Keeps Android from stopping ControlMe"
+    const val GUARD_CONTROLME_IN_SETTINGS = "Guard ControlMe in Settings"
+    const val COVERS_CONTROLME_S_PAGES_IN = "Covers ControlMe's pages in Android Settings"
+    const val RULES = "Rules"
+    const val WAIT_BEFORE_LOOSER_RULES_START = "Wait before looser rules start"
+    const val BREAK_REMINDER_FOR_ALL_APPS = "Break reminder for all apps"
+    const val ESSENTIAL_APPS = "Essential apps"
+    const val OVERRIDES = "Overrides"
+    const val OVERRIDES_EACH_WEEK = "Overrides each week"
+    const val WAYS_TO_EARN_ONE = "Ways to earn one"
+    const val SLIDER_ROUNDS = "Slider rounds"
+    const val TAP_IN_ORDER_ROUNDS = "Tap-in-order rounds"
+    const val REASON_LENGTH = "Reason length"
+    const val CHECKING = "Checking…"
+    const val DOWNLOADING = "Downloading…"
+    const val CONTROLME_CHECKS_ONCE_A_DAY = "ControlMe checks once a day."
+    const val ON = "On ✓"
+    const val TURN_ON = "Turn on"
+    const val SET_UP_CONTROLME = "Set up ControlMe"
+    const val TURN_THESE_ON_SO_CONTROLME = "Turn these on so ControlMe can do its job."
+    const val TURN_ON_ACCESSIBILITY = "Turn on Accessibility"
+    const val CONTROLME_USES_IT_TO_SEE = "ControlMe uses it to see which app is open. It doesn't read your messages or send anything off your phone. In the list, tap ControlMe, then turn it on."
+    const val TURN_ON_DEVICE_ADMIN = "Turn on device admin"
+    const val THIS_STOPS_CONTROLME_FROM_BEING = "This stops ControlMe from being uninstalled on a whim."
+    const val ALLOW_NOTIFICATIONS = "Allow notifications"
+    const val FOR_BREAK_REMINDERS_LOCKDOWN_NOTICES = "For break reminders, lockdown notices, and updates."
+    const val LET_CONTROLME_RUN_IN_THE = "Let ControlMe run in the background"
+    const val SOME_PHONES_STOP_APPS_TO = "Some phones stop apps to save battery. This keeps ControlMe running."
+    const val ALLOW_UPDATES = "Allow updates"
+    const val LETS_CONTROLME_INSTALL_ITS_OWN = "Lets ControlMe install its own updates from GitHub. You can do this later."
+    const val CONTINUE = "Continue"
+    const val TURN_ON_STEPS_1_AND = "Turn on steps 1 and 2 to continue"
+    const val I_TURNED_THEM_ON_CHECK = "I turned them on. Check again."
+    const val RECOMMENDED = " (recommended)"
+    const val TOP_APPS_TODAY = "Top apps today"
+    const val NO_APP_TIME_YET_TODAY = "No app time yet today."
+    const val OVERRIDES_THIS_WEEK = "Overrides this week"
+    const val LOCKDOWN = "Lockdown"
+    const val OPEN_CONTROLME_AND_GO_TO = "Open ControlMe and go to Settings to update."
+    const val WIDGET_LEFT = "left"
+    const val WIDGET_TODAY = "today"
+}

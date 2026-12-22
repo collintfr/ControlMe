@@ -1,0 +1,139 @@
+package app.controlme.core.property
+
+import app.controlme.core.*
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
+import io.kotest.matchers.longs.shouldBeGreaterThanOrEqual
+import io.kotest.matchers.shouldBe
+import io.kotest.property.Arb
+import io.kotest.property.PropTestConfig
+import io.kotest.property.arbitrary.int
+import io.kotest.property.arbitrary.long
+import io.kotest.property.checkAll
+
+class CoreProps : FunSpec({
+    val cfg = PropTestConfig(iterations = 300)
+    val env = Gens.env
+
+    test("time used is never negative, and opens are never negative") {
+        checkAll(cfg, Gens.rules, Gens.events) { r, evs ->
+            val (s, _) = Gens.run(State(rules = r), evs)
+            s.usage.values.flatMap { it.values }.forEach { it shouldBeGreaterThanOrEqual 0L }
+            s.opens.values.flatMap { it.values }.forEach { it shouldBeGreaterThanOrEqual 0 }
+        }
+    }
+
+    test("the same events always give the same result") {
+        checkAll(cfg, Gens.rules, Gens.events) { r, evs ->
+            Gens.run(State(rules = r), evs) shouldBe Gens.run(State(rules = r), evs)
+        }
+    }
+
+    test("state survives saving and loading") {
+        checkAll(cfg, Gens.rules, Gens.events) { r, evs ->
+            val (s, _) = Gens.run(State(rules = r), evs)
+            stateFromJson(s.toJson()) shouldBe s
+        }
+    }
+
+    test("saving and loading in the middle changes nothing") {
+        checkAll(cfg, Gens.rules, Gens.events, Gens.events) { r, a, b ->
+            val tail = b.map { it.shift((a.lastOrNull()?.at ?: Gens.BASE) - Gens.BASE) }
+            val (mid, _) = Gens.run(State(rules = r), a)
+            Gens.run(stateFromJson(mid.toJson()), tail) shouldBe Gens.run(mid, tail)
+        }
+    }
+
+    test("you never use more overrides than your weekly budget") {
+        checkAll(cfg, Gens.rules, Gens.events) { r, evs ->
+            var s = State(rules = r)
+            for (e in evs) {
+                s = Core.step(env, s, e).state
+                s.rules.overrides.weeklyBudget?.let { b ->
+                    // The budget can drop after you used some; you just get none left.
+                    (Core.overridesLeft(s, env, e.at) ?: 0) shouldBeGreaterThanOrEqual 0
+                    if (s.overridesUsed > b) (Core.overridesLeft(s, env, e.at) ?: 0) shouldBe 0
+                }
+            }
+        }
+    }
+
+    test("every override costs the same, however many you've used") {
+        checkAll(cfg, Gens.rules, Arb.int(0..6), Gens.pkg) { r, n, p ->
+            var s = State(rules = r)
+            val settings = r.overrides
+            repeat(n) { i -> s = Core.step(env, s, Event.OverrideEarned(OverrideTarget.App(p), 5, Gens.BASE + i * Time.MINUTE)).state }
+            s.rules.overrides shouldBe settings
+        }
+    }
+
+    test("each override earned in a week uses one, until none are left") {
+        checkAll(cfg, Gens.rules, Arb.int(0..10), Gens.pkg) { r, n, p ->
+            var s = State(rules = r)
+            repeat(n) { i -> s = Core.step(env, s, Event.OverrideEarned(OverrideTarget.App(p), 600, Gens.BASE + i * Time.MINUTE)).state }
+            val budget = r.overrides.weeklyBudget
+            s.grants.count { it.target == GrantTarget.App(p) } shouldBe (if (budget == null) n else minOf(n, budget))
+        }
+    }
+
+    test("overrides come back at the start of the next week") {
+        checkAll(cfg, Gens.rules, Arb.int(0..10), Gens.pkg) { r, n, p ->
+            var s = State(rules = r)
+            repeat(n) { i -> s = Core.step(env, s, Event.OverrideEarned(OverrideTarget.App(p), 5, Gens.BASE + i * Time.MINUTE)).state }
+            val nextWeek = Gens.BASE + 7 * 24 * Time.HOUR
+            Core.overridesLeft(Core.step(env, s, Event.Tick(nextWeek)).state, env, nextWeek) shouldBe r.overrides.weeklyBudget
+        }
+    }
+
+    test("a looser change waits for the delay; a tighter one starts now") {
+        checkAll(cfg, Gens.rules, Gens.edit, Arb.long(0L..72 * Time.HOUR)) { r, e, wait ->
+            val t0 = Gens.BASE + 9 * Time.HOUR
+            val s0 = State(rules = r)
+            val after = Core.step(env, s0, Event.EditRules(e, t0)).state
+            val dir = Strictness.compare(r, Strictness.apply(r, e), Time.day(t0, env.zone))
+            val applied = Strictness.apply(r, e)
+            val later = Core.step(env, after, Event.Tick(t0 + wait)).state
+            if (dir == Dir.Looser && r.loosenDelayHours > 0) {
+                after.rules shouldBe r
+                later.rules shouldBe if (wait >= r.loosenDelayHours * Time.HOUR) applied else r
+            } else {
+                after.rules shouldBe applied
+            }
+        }
+    }
+
+    test("an override can start a waiting change right away") {
+        checkAll(cfg, Gens.rules, Gens.edit) { r0, e ->
+            val r = r0.copy(overrides = r0.overrides.copy(weeklyBudget = null), loosenDelayHours = 24)
+            val t0 = Gens.BASE + 9 * Time.HOUR
+            val s = Core.step(env, State(rules = r), Event.EditRules(e, t0)).state
+            val waiting = s.pending.singleOrNull() ?: return@checkAll
+            val done = Core.step(env, s, Event.OverrideEarned(OverrideTarget.Pending(waiting.id), 1, t0 + 1)).state
+            done.rules shouldBe Strictness.apply(r, e)
+            done.pending shouldBe emptyList()
+        }
+    }
+
+    test("a waiting change can be canceled") {
+        checkAll(cfg, Gens.rules, Gens.edit) { r, e ->
+            val t0 = Gens.BASE
+            val s = Core.step(env, State(rules = r), Event.EditRules(e, t0)).state
+            val p = s.pending.singleOrNull() ?: return@checkAll
+            val c = Core.step(env, s, Event.CancelPending(p.id, t0 + 1)).state
+            Core.step(env, c, Event.Tick(t0 + 100 * Time.HOUR)).state.rules shouldBe r
+        }
+    }
+})
+
+private fun Event.shift(by: Long): Event = when (this) {
+    is Event.Foreground -> copy(at = at + by)
+    is Event.Tick -> copy(at = at + by)
+    is Event.ScreenOff -> copy(at = at + by)
+    is Event.PackageAdded -> copy(at = at + by)
+    is Event.GuardedPage -> copy(at = at + by)
+    is Event.BreatherDone -> copy(at = at + by)
+    is Event.OverrideEarned -> copy(at = at + by)
+    is Event.EditRules -> copy(at = at + by)
+    is Event.CancelPending -> copy(at = at + by)
+    is Event.ServiceStarted -> copy(at = at + by)
+}

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ControlMe</string>
+    <string name="accessibility_description">ControlMe uses Accessibility to see which app is open. It uses that to count your time, show the breather, and block apps when you reach a limit. It also covers ControlMe\'s own pages in Android Settings, so it can\'t be turned off on a whim. ControlMe doesn\'t read your messages or send anything off your phone.</string>
+    <string name="admin_description">Device admin stops ControlMe from being uninstalled without an override.</string>
+    <string name="admin_disable_warning">If you turn this off, ControlMe can be uninstalled and your limits stop working.</string>
+    <string name="widget_small">ControlMe time left</string>
+    <string name="widget_medium">ControlMe today</string>
+    <string name="widget_loading">Loading…</string>
+</resources>

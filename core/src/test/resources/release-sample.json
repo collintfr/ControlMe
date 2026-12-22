@@ -1,0 +1,38 @@
+{
+  "url": "https://api.github.com/repos/collintfr/controlme/releases/1",
+  "html_url": "https://github.com/collintfr/controlme/releases/tag/v0.1.1",
+  "id": 1,
+  "tag_name": "v0.1.1",
+  "target_commitish": "main",
+  "name": "ControlMe 0.1.1",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-12-20T10:00:00Z",
+  "published_at": "2026-12-20T10:05:00Z",
+  "author": { "login": "github-actions[bot]", "id": 41898282, "type": "Bot" },
+  "assets": [
+    {
+      "url": "https://api.github.com/repos/collintfr/controlme/releases/assets/11",
+      "id": 11,
+      "name": "controlme-0.1.1.apk",
+      "content_type": "application/vnd.android.package-archive",
+      "state": "uploaded",
+      "size": 8123456,
+      "download_count": 3,
+      "browser_download_url": "https://github.com/collintfr/controlme/releases/download/v0.1.1/controlme-0.1.1.apk"
+    },
+    {
+      "url": "https://api.github.com/repos/collintfr/controlme/releases/assets/12",
+      "id": 12,
+      "name": "controlme-0.1.1.apk.sha256",
+      "content_type": "text/plain",
+      "state": "uploaded",
+      "size": 86,
+      "download_count": 3,
+      "browser_download_url": "https://github.com/collintfr/controlme/releases/download/v0.1.1/controlme-0.1.1.apk.sha256"
+    }
+  ],
+  "tarball_url": "https://api.github.com/repos/collintfr/controlme/tarball/v0.1.1",
+  "zipball_url": "https://api.github.com/repos/collintfr/controlme/zipball/v0.1.1",
+  "body": "Fixes the widget and adds a lockdown reminder."
+}

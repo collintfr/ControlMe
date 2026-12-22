@@ -1,0 +1,140 @@
+package app.controlme
+
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import android.content.pm.ResolveInfo
+import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import app.controlme.core.*
+import app.controlme.engine.Protection
+import app.controlme.ui.Route
+import app.controlme.ui.cover.ChallengeScreen
+import app.controlme.ui.cover.CoverRequest
+import app.controlme.ui.cover.CoverScreen
+import app.controlme.ui.screens.*
+import app.controlme.ui.theme.ControlMeTheme
+import app.controlme.ui.theme.Palette
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/**
+ * Draws each screen into build/screens so it can be compared with docs/mockups.
+ * These aren't pass/fail checks of looks; they catch crashes and let a person review the screens.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w360dp-h800dp-xhdpi")
+class ScreenshotTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val ctx get() = ApplicationProvider.getApplicationContext<ControlMeApp>()
+    private val out = File(System.getProperty("user.dir"), "build/screens").apply { mkdirs() }
+
+    private val apps = mapOf(
+        "com.google.android.youtube" to "YouTube", "com.reddit.frontpage" to "Reddit", "com.instagram.android" to "Instagram",
+        "com.android.chrome" to "Chrome", "com.google.android.apps.messaging" to "Messages", "com.google.android.apps.maps" to "Maps",
+        "com.zhiliaoapp.musically" to "TikTok", "com.android.camera" to "Camera",
+    )
+    private val YT = "com.google.android.youtube"
+
+    @Before fun seed() {
+        val pm = shadowOf(ctx.packageManager)
+        for ((pkg, label) in apps) {
+            val ai = ApplicationInfo().apply { packageName = pkg; nonLocalizedLabel = label; flags = 0 }
+            pm.installPackage(PackageInfo().apply { packageName = pkg; applicationInfo = ai })
+            pm.addResolveInfoForIntent(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+                ResolveInfo().apply { activityInfo = ActivityInfo().apply { packageName = pkg; name = "$pkg.Main"; applicationInfo = ai } },
+            )
+        }
+        val e = ctx.engine
+        val now = e.time()
+        val day = Time.day(now, e.env.zone)
+        fun at(minAgo: Int) = now - minAgo * Time.MINUTE
+        val rules = Rules(
+            apps = mapOf(
+                YT to AppRules(Group.Controlled, dailyLimitMin = 60, breatherSec = 30, breakReminderMin = 20),
+                "com.reddit.frontpage" to AppRules(Group.Controlled, breatherSec = 60, maxOpensPerDay = 6),
+                "com.instagram.android" to AppRules(Group.Controlled, dailyLimitMin = 20, allowedTimes = listOf(TimeWindow(0, 23 * 60 + 59))),
+                "com.zhiliaoapp.musically" to AppRules(Group.Banned),
+                "com.google.android.apps.messaging" to AppRules(Group.Essential),
+                "com.google.android.apps.maps" to AppRules(Group.NotCounted),
+                "com.android.camera" to AppRules(Group.Essential),
+            ),
+            totalPlan = StepDownPlan(185, day - 15, StepAmount.Percent(10), 90, Time.dow(day + 1), 3),
+            lockdown = Lockdown(enabled = true, window = TimeWindow(22 * 60, 6 * 60)),
+        )
+        e.replaceState(State(rules = rules))
+        val evs = mutableListOf<Event>()
+        fun use(pkg: String, from: Int, mins: Int) {
+            evs += Event.Foreground(pkg, at(from))
+            var m = from - 4
+            while (m > from - mins) { evs += Event.Tick(at(m)); m -= 4 }
+            evs += Event.Tick(at(from - mins))
+        }
+        use("com.google.android.apps.messaging", 190, 38)
+        use(YT, 150, 52)
+        use("com.reddit.frontpage", 95, 21)
+        use("com.android.chrome", 70, 14)
+        use("com.instagram.android", 50, 9)
+        evs += Event.OverrideEarned(OverrideTarget.App(YT), 5, at(40))
+        evs += Event.EditRules(Edit.SetApp(YT, AppRules(Group.Controlled, dailyLimitMin = 90, breatherSec = 30, breakReminderMin = 20)), at(30))
+        for (ev in evs) e.send { ev }
+        val deadline = System.currentTimeMillis() + 10_000
+        while (e.state.value.pending.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        Thread.sleep(200)
+    }
+
+    private val ready = Protection.Status(accessibility = true, admin = true, notifications = true, battery = false, installUpdates = false)
+
+    private fun shot(name: String, content: @Composable () -> Unit) {
+        compose.setContent {
+            ControlMeTheme { Box(Modifier.fillMaxSize().background(Palette.Bg)) { content() } }
+        }
+        compose.waitForIdle()
+        val root = compose.activity.window.decorView
+        val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        root.draw(android.graphics.Canvas(bmp))
+        File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun today() = shot("01-today") { TodayScreen(ready) {} }
+    @Test fun appsList() = shot("02-apps") { AppsScreen {} }
+    @Test fun appRules() = shot("03-app-rules") { AppRulesScreen(YT, {}, {}) }
+    @Test fun breather() = shot("04-breather") { CoverScreen(CoverRequest.Breather("com.reddit.frontpage", 60, 4), {}, {}) }
+    @Test fun timesUp() = shot("05-times-up") {
+        CoverScreen(CoverRequest.Block("com.android.chrome", BlockReason.DailyTotal, ctx.engine.time() + 3 * Time.HOUR, 2, true), {}, {})
+    }
+    @Test fun reason() = shot("06-reason") { Box(Modifier.padding(24.dp)) { ChallengeScreen(ChallengeKind.Reason, "YouTube", {}, {}) } }
+    @Test fun slider() = shot("07-slider") { Box(Modifier.padding(24.dp)) { ChallengeScreen(ChallengeKind.Slider, "YouTube", {}, {}) } }
+    @Test fun tap() = shot("08-tap") { Box(Modifier.padding(24.dp)) { ChallengeScreen(ChallengeKind.TapOrder, "YouTube", {}, {}) } }
+    @Test fun lockdownBlock() = shot("09-lockdown-block") {
+        CoverScreen(CoverRequest.Block("com.reddit.frontpage", BlockReason.Lockdown, ctx.engine.time() + 7 * Time.HOUR, 2, true), {}, {})
+    }
+    @Test fun lockdownSchedule() = shot("10-lockdown-schedule") { LockdownScreen {} }
+    @Test fun plan() = shot("11-plan") { PlanScreen(null, {}, {}) }
+    @Test fun settings() = shot("12-settings") { SettingsScreen(ready) {} }
+    @Test fun guard() = shot("13-guard") { CoverScreen(CoverRequest.Guard(2, true), {}, {}) }
+    @Test fun banned() = shot("14-banned") {
+        CoverScreen(CoverRequest.Block("com.zhiliaoapp.musically", BlockReason.Banned, null, 2, false), {}, {})
+    }
+    @Test fun setup() = shot("15-setup") { SetupScreen(ready.copy(admin = false), {}, {}) }
+}

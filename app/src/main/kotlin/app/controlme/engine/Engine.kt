@@ -1,0 +1,77 @@
+package app.controlme.engine
+
+import android.content.Context
+import app.controlme.core.Core
+import app.controlme.core.Effect
+import app.controlme.core.Env
+import app.controlme.core.Event
+import app.controlme.core.State
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * The shell's one owner of [State]. Events go in through [send], one at a time. Each event runs
+ * through the pure core, the new state is saved, and the effects go out to [effects].
+ */
+class Engine(
+    private val store: StateStore,
+    private val envSource: () -> Env,
+    private val scope: CoroutineScope,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    private val _state = MutableStateFlow(store.load())
+    val state: StateFlow<State> = _state
+
+    private val _effects = MutableSharedFlow<Effect>(extraBufferCapacity = 64)
+    val effects: SharedFlow<Effect> = _effects
+
+    @Volatile var env: Env = envSource()
+        private set
+
+    private val inbox = Channel<Event>(Channel.UNLIMITED)
+    private var lastSave = 0L
+
+    init {
+        scope.launch {
+            for (e in inbox) {
+                val d = Core.step(env, _state.value, e)
+                _state.value = d.state
+                // Ticks come often; save them at most every 30 seconds. Save everything else right away.
+                if (e !is Event.Tick || now() - lastSave > 30_000L) {
+                    store.save(d.state)
+                    lastSave = now()
+                }
+                d.effects.forEach { _effects.emit(it) }
+            }
+        }
+    }
+
+    /** Sends an event that happens now. */
+    fun send(make: (Long) -> Event) { inbox.trySend(make(now())) }
+
+    /** Tests only: start from a prepared state. */
+    @androidx.annotation.VisibleForTesting
+    fun replaceState(s: State) { _state.value = s; store.save(s) }
+
+    fun refreshEnv() { env = envSource() }
+
+    fun time(): Long = now()
+
+    companion object {
+        @OptIn(ExperimentalCoroutinesApi::class)
+        fun create(context: Context, catalog: AppCatalog): Engine {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+            val engine = Engine(StateStore(context.filesDir), catalog::env, scope)
+            EffectRunner(context.applicationContext, engine, catalog).start(CoroutineScope(SupervisorJob() + Dispatchers.Main))
+            return engine
+        }
+    }
+}
