@@ -1,0 +1,18 @@
+{
+  "branches": ["main"],
+  "tagFormat": "v${version}",
+  "plugins": [
+    ["@semantic-release/commit-analyzer", { "preset": "conventionalcommits" }],
+    ["@semantic-release/release-notes-generator", { "preset": "conventionalcommits" }],
+    ["@semantic-release/exec", { "prepareCmd": ".github/release/build-apk.sh ${nextRelease.version}" }],
+    ["@semantic-release/github", {
+      "assets": [
+        { "path": "out/*.apk" },
+        { "path": "out/*.apk.sha256" }
+      ],
+      "successComment": false,
+      "failComment": false,
+      "releasedLabels": false
+    }]
+  ]
+}
