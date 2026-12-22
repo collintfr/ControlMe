@@ -16,4 +16,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "ControlMe"
-include(":core", ":app")
+include(":core", ":libscrolless", ":app")

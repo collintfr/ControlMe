@@ -56,6 +56,19 @@ object Gens {
         }
     }
 
+    val feed: Arb<Feed> = Arb.enum<Feed>()
+
+    val feedRules: Arb<FeedRules> = arbitrary {
+        FeedRules(
+            blocked = Arb.int(0..4).bind() == 0,
+            dailyLimitMin = Arb.int(0..120).orNull(0.5).bind(),
+            interval = Arb.bind(Arb.int(1..60), Arb.int(5..240)) { a, e -> FeedInterval(a, e) }.orNull(0.5).bind(),
+            blockedTimes = Arb.list(window, 0..2).bind(),
+            includeStories = Arb.boolean().bind(),
+            allowMessages = Arb.boolean().bind(),
+        )
+    }
+
     val lockdown: Arb<Lockdown> = arbitrary {
         Lockdown(
             enabled = Arb.boolean().bind(),
@@ -105,6 +118,9 @@ object Gens {
             loosenDelayMin = Arb.element(Core.DELAY_CHOICES).bind(),
             grace = Arb.boolean().bind(),
             guardSettings = Arb.boolean().bind(),
+            feeds = Arb.map(feed, feedRules, 0, 3).bind(),
+            allFeeds = feedRules.orNull(0.6).bind() ?: FeedRules(),
+            feedTimer = Arb.boolean().bind(),
         )
     }
 
@@ -120,6 +136,8 @@ object Gens {
         Arb.boolean().map { Edit.SetGrace(it) },
         Arb.bind(groupId, group.orNull(0.2)) { id, g -> Edit.SetGroup(id, g) },
         Arb.boolean().map { Edit.SetGuard(it) },
+        Arb.bind(feed.orNull(0.3), feedRules) { f, r -> Edit.SetFeed(f, r) },
+        Arb.boolean().map { Edit.SetFeedTimer(it) },
         Arb.constant(Edit.ResetAll),
     )
 
@@ -131,6 +149,7 @@ object Gens {
         pkg.map { OverrideTarget.App(it) },
         Arb.constant(OverrideTarget.Lockdown),
         Arb.constant(OverrideTarget.Settings),
+        feed.map { OverrideTarget.FeedPart(it) },
         Arb.long(1L..5L).map { OverrideTarget.Pending(it) },
     )
 
@@ -148,6 +167,7 @@ object Gens {
         edit.map { e -> { t: Long -> Event.EditRules(e, t) } },
         Arb.long(1L..5L).map { id -> { t: Long -> Event.CancelPending(id, t) } },
         Arb.constant { t: Long -> Event.ServiceStarted(t) },
+        Arb.bind(feed.orNull(0.2), Arb.boolean(), Arb.boolean()) { f, st, m -> { t: Long -> Event.FeedSeen(f, t, st, m) } },
         Arb.constant { t: Long -> Event.SetupFinished(t) },
         Arb.choice(Arb.constant(Page.ControlMeSettings), pkg.map { Page.StoreListing(it) }).map { pg -> { t: Long -> Event.GuardedPage(pg, t) } },
     )

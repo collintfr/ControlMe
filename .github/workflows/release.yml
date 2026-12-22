@@ -37,7 +37,7 @@ jobs:
           node-version: "26"
 
       - name: Run the tests
-        run: ./gradlew :core:test :app:testDebugUnitTest
+        run: ./gradlew :core:test :libscrolless:testDebugUnitTest :app:testDebugUnitTest
 
       - name: Release
         env:

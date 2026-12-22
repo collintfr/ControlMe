@@ -17,6 +17,14 @@ class SummaryProps : FunSpec({
         }
     }
 
+    test("the default app list, which the widget uses, leaves out Not counted and Essential apps and nothing else") {
+        checkAll(Gens.rules, Gens.usage) { r, u ->
+            val t = Summary.today(Gens.env, State(rules = r, usage = u), at)
+            t.trackedApps.map { it.pkg } shouldBe
+                t.apps.map { it.pkg }.filter { r.effective(it).group !in setOf(Group.NotCounted, Group.Essential) }
+        }
+    }
+
     test("a group's time against its limit matches the time ControlMe enforces") {
         checkAll(Gens.rules, Gens.usage) { r, u ->
             val s = State(rules = r, usage = u)

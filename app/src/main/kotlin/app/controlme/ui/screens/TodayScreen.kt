@@ -40,7 +40,7 @@ fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit, startByGroup
     var byGroup by rememberSaveable { mutableStateOf(startByGroup) }
     var showAll by rememberSaveable { mutableStateOf(false) }
     var untracked by rememberSaveable { mutableStateOf(false) }
-    val used = t.apps.filter { untracked || it.tracked }
+    val used = if (untracked) t.apps else t.trackedApps
     val groups = remember(state.rules, used) { Summary.byGroup(state.rules, used) }
     val rows = if (byGroup) groups.size else used.size
     val shown = if (showAll) rows else minOf(rows, TOP_ROWS)

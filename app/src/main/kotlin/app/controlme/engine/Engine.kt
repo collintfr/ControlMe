@@ -44,8 +44,8 @@ class Engine(
             for (e in inbox) {
                 val d = Core.step(env, _state.value, e)
                 _state.value = d.state
-                // Ticks come often; save them at most every 30 seconds. Save everything else right away.
-                if (e !is Event.Tick || now() - lastSave > 30_000L) {
+                // Ticks and feed checks come often; save them at most every 30 seconds. Save everything else right away.
+                if ((e !is Event.Tick && e !is Event.FeedSeen) || now() - lastSave > 30_000L) {
                     store.save(d.state)
                     lastSave = now()
                 }

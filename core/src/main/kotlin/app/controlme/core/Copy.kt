@@ -41,6 +41,75 @@ object Copy {
     const val NO_LIMIT = "No limit"
     const val NOT_COUNTED = "Not counted"
 
+    // Parts of apps
+    const val PARTS = "Parts of apps"
+    const val PARTS_TITLE = "Block parts of apps"
+    const val PARTS_SUB = "Close a video feed, and keep the rest of the app."
+    const val PARTS_HOW = "When you open a blocked feed, ControlMe goes back for you. In TikTok, it covers the video instead."
+    const val PARTS_NOTE = "An app update can change its screens, and then its feed may open until ControlMe is updated."
+    const val PARTS_NONE = "None of your apps have a part ControlMe can block. It works with Instagram, YouTube, TikTok, Facebook, and Snapchat."
+    const val PARTS_YOUR_APPS = "Your apps"
+    const val PARTS_TOGETHER = "All feeds together"
+    const val PARTS_TOGETHER_HELP = "These rules apply to every feed. Time in all of them adds up."
+    const val FEED_TIMER = "Floating timer"
+    const val FEED_TIMER_SUB = "Shows your time while you watch. Drag it to move it."
+    const val FEED_BLOCK = "Block it"
+    const val FEED_BLOCK_SUB = "Closes every time you open it"
+    const val FEED_INTERVAL = "Time per interval"
+    const val FEED_INTERVAL_ALLOW = "Time you can watch"
+    const val FEED_INTERVAL_EVERY = "In every"
+    const val FEED_TIMES = "Blocked times"
+    const val FEED_ADD_TIME = "Add another time"
+    const val FEED_STORIES = "Include Stories"
+    const val FEED_STORIES_SUB = "Stories follow these rules too"
+    const val FEED_MESSAGES = "Allow videos people send you"
+    const val FEED_MESSAGES_SUB = "Videos in your messages still play"
+    const val FEED_CLOSED_NOW = "Closed now"
+    const val REMOVE = "Remove"
+    fun feedName(f: Feed?): String = when (f) {
+        null -> "All feeds"
+        Feed.REELS -> "Reels"
+        Feed.INSTAGRAM_LITE -> "Reels in Instagram Lite"
+        Feed.SHORTS -> "Shorts"
+        Feed.TIKTOK -> "TikTok videos"
+        Feed.TIKTOK_LITE -> "TikTok Lite videos"
+        Feed.FACEBOOK -> "Facebook Reels"
+        Feed.FACEBOOK_LITE -> "Reels in Facebook Lite"
+        Feed.SNAPCHAT -> "Spotlight"
+    }
+    const val FEED_CLOSED_BODY = "Earn an override to open it for a while."
+    const val LICENSE = "ControlMe is free software under the GNU GPL, version 3. It uses code from Scrolless to find video feeds."
+    fun partCardTitle(f: Feed) = "Block ${feedName(f)}"
+    fun partCardSub(f: Feed, r: FeedRules) = if (r.active) feedSummary(r, f).replaceFirstChar { it.uppercase() } else "Close this part, and keep the rest of the app"
+    fun ruleCount(n: Int) = if (n == 1) "1 set" else "$n set"
+    fun openFeedFor(f: Feed, minutes: Int) = "Open ${feedName(f)} for ${minutes(minutes.toLong())}"
+    fun feedToday(ms: Long) = "${duration(ms)} today"
+    fun feedInterval(i: FeedInterval) = "${minutes(i.allowMin.toLong())} in every ${minutes(i.everyMin.toLong())}"
+    /** The mark on apps that have a feed: what's set, or that you can block it. */
+    fun feedMark(f: Feed, r: FeedRules) = if (r.active) "${feedName(f)}: ${feedSummary(r, f)}" else "You can block ${feedName(f)}"
+    fun feedSummary(r: FeedRules, f: Feed?): String {
+        if (!r.active) return "no rules"
+        val parts = if (r.blocked) listOf("blocked") else listOfNotNull(
+            r.dailyLimitMin?.let { "${minutes(it.toLong())} a day" },
+            r.interval?.let { feedInterval(it) },
+            r.blockedTimes.takeIf { it.isNotEmpty() }?.let { w -> "closed " + w.joinToString { span(it.start, it.end) } },
+        )
+        return (parts + listOfNotNull(if (r.includeStories && (f == null || f.hasStories)) "with Stories" else null)).joinToString(", ")
+    }
+    fun feedBlockTitle(f: Feed, story: Boolean) = if (story) "Stories are closed." else when (f) {
+        Feed.SHORTS, Feed.REELS, Feed.FACEBOOK, Feed.INSTAGRAM_LITE, Feed.FACEBOOK_LITE, Feed.TIKTOK, Feed.TIKTOK_LITE -> "${feedName(f)} are closed."
+        Feed.SNAPCHAT -> "Spotlight is closed."
+    }
+    fun feedBlockBody(b: FeedBlock, zone: ZoneId): String {
+        val again = b.opensAgainAt?.let { " Opens again at ${clock(it, zone)}." } ?: ""
+        return when (b.reason) {
+            FeedBlockReason.Blocked -> "You chose to block this."
+            FeedBlockReason.BlockedTime -> "This is a blocked time.$again"
+            FeedBlockReason.DailyLimit -> "You've used your ${minutes((b.rules.dailyLimitMin ?: 0).toLong())} today.$again"
+            FeedBlockReason.Interval -> "You've used your ${minutes((b.rules.interval?.allowMin ?: 0).toLong())}.$again"
+        }
+    }
+
     // Trends
     const val TRENDS = "Trends"
     const val TRENDS_SUB = "Apps that count toward your daily total"
@@ -198,6 +267,8 @@ object Copy {
         is Edit.SetGrace -> if (e.on) "Turn on the grace period" else "Turn off the grace period"
         is Edit.SetGroup -> e.group?.let { "${it.name}: new rules" } ?: "Remove a group"
         is Edit.ResetAll -> "Reset ControlMe and start setup again"
+        is Edit.SetFeed -> "${feedName(e.feed)}: " + feedSummary(e.rules, e.feed)
+        is Edit.SetFeedTimer -> if (e.on) "Show the feed timer" else "Hide the feed timer"
         is Edit.SetGuard -> if (e.on) "Guard ControlMe in Settings" else "Stop guarding ControlMe in Settings"
     }
 
@@ -472,7 +543,6 @@ object Copy {
     const val APPS_IN_GROUP = "Apps in this group"
     const val NO_APPS_IN_GROUP = "No apps yet."
     const val ADD_APPS = "+ Add apps"
-    const val REMOVE = "Remove"
     const val HAS_OWN_RULES = "Has its own rules"
     const val RENAME = "Rename"
     const val GROUP_NAME = "Group name"
@@ -503,6 +573,7 @@ object Copy {
     val W_WELCOME_POINTS = listOf(
         "Turn on what ControlMe needs to work.",
         "ControlMe sorts your apps into groups, like Social and Games. You choose each group's rules.",
+        "Block parts of apps, like Shorts or Spotlight, and keep the rest.",
         "Pick a daily goal, a bedtime, and how you can earn more time.",
         "Choose how long looser changes must wait after setup.",
     )
@@ -553,6 +624,8 @@ object Copy {
             r.totalPlan != null -> "Daily goal: ${minutes(goal.toLong())}, step by step"
             else -> "Daily goal: ${minutes(goal.toLong())}"
         })
+        val parts = (Feed.entries + null).filter { Feeds.rules(r, it).active }
+        if (parts.isNotEmpty()) add("Parts of apps with rules: ${parts.joinToString(", ") { feedName(it) }}")
         add(if (r.lockdown.enabled) "Sleep lockdown: ${hm(r.lockdown.window.start)} to ${hm(r.lockdown.window.end)}" else "No sleep lockdown")
         add(r.overrides.weeklyBudget?.let { "$it overrides a week" } ?: "No limit on overrides")
         add("Looser changes wait ${minutes(r.loosenDelayMin.toLong())}")

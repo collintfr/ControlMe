@@ -328,6 +328,48 @@ class Scenarios : FunSpec({
         // The chart keeps the limit each day had.
         Trends.byDay(state, env, today, 14).map { it.limitMin }.let { it.first() to it.last() } shouldBe (180 to 150)
     }
+
+    story("17. Parts of apps: Spotlight is closed, but Snapchat still works") {
+        rules(Rules(feeds = mapOf(Feed.SNAPCHAT to FeedRules(blocked = true))))
+        at("Mon 18:00"); open(SNAPCHAT); expectOpen(SNAPCHAT); use(5)
+        openFeed(Feed.SNAPCHAT)
+        feedBlock?.reason shouldBe FeedBlockReason.Blocked
+        // Snapchat itself is still open, and Stories play because you didn't include them.
+        state.session?.pkg shouldBe SNAPCHAT
+        openFeed(Feed.SNAPCHAT, story = true); feedBlock shouldBe null
+
+        // Taking the block off waits, so an override opens Spotlight for now.
+        edit(Edit.SetFeed(Feed.SNAPCHAT, FeedRules()))
+        openFeed(Feed.SNAPCHAT); feedBlock?.reason shouldBe FeedBlockReason.Blocked
+        earn(OverrideTarget.FeedPart(Feed.SNAPCHAT), 10)
+        watch(Feed.SNAPCHAT, 30)
+        now shouldBe Time.at(today, 18 * 60 + 15, zone)
+        feedBlock?.reason shouldBe FeedBlockReason.Blocked
+    }
+
+    story("18. One limit for every feed: Shorts and Reels share 20 minutes") {
+        rules(Rules(allFeeds = FeedRules(dailyLimitMin = 20, allowMessages = true)))
+        at("Mon 12:00"); open(YOUTUBE); watch(Feed.SHORTS, 12); feedBlock shouldBe null
+        open(INSTAGRAM); watch(Feed.REELS, 30)
+        now shouldBe Time.at(today, 12 * 60 + 20, zone)
+        feedBlock?.reason shouldBe FeedBlockReason.DailyLimit
+        // A Reel your friend sends you still plays, and you can still use Instagram.
+        openFeed(Feed.REELS, message = true); feedBlock shouldBe null
+        state.session?.pkg shouldBe INSTAGRAM
+        leaveFeed(); screenOff()
+        at("Tue 09:00"); open(INSTAGRAM); openFeed(Feed.REELS); feedBlock shouldBe null
+    }
+
+    story("19. Time per interval: 5 minutes of Shorts in every hour") {
+        rules(Rules(feeds = mapOf(Feed.SHORTS to FeedRules(interval = FeedInterval(5, 60), blockedTimes = listOf(TimeWindow(22 * 60, 7 * 60))))))
+        at("Mon 20:00"); open(YOUTUBE); watch(Feed.SHORTS, 10)
+        feedBlock?.reason shouldBe FeedBlockReason.Interval
+        feedBlock?.opensAgainAt shouldBe Time.at(today, 21 * 60, zone)
+        at("Mon 21:00"); openFeed(Feed.SHORTS); feedBlock shouldBe null; leaveFeed(); screenOff()
+        at("Mon 22:00"); open(YOUTUBE); openFeed(Feed.SHORTS)
+        feedBlock?.reason shouldBe FeedBlockReason.BlockedTime
+        feedBlock?.opensAgainAt shouldBe Time.at(today + 1, 7 * 60, zone)
+    }
 })
 
 

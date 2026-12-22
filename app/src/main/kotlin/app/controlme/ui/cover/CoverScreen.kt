@@ -214,6 +214,7 @@ private fun ChooseTimeScreen(what: String, target: OverrideTarget, onUnlock: (In
         val label = when (target) {
             OverrideTarget.Lockdown -> Copy.endLockdownFor(minutes)
             OverrideTarget.Settings -> Copy.openSettingsFor(minutes)
+            is OverrideTarget.FeedPart -> Copy.openFeedFor(target.feed, minutes)
             else -> Copy.unlock(what)
         }
         BigButton(label) { onUnlock(minutes) }

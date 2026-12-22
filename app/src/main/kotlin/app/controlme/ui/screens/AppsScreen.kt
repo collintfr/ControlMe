@@ -20,6 +20,8 @@ import app.controlme.core.Copy
 import app.controlme.core.AppGroup
 import app.controlme.core.Clusters
 import app.controlme.core.Edit
+import app.controlme.core.Feed
+import app.controlme.core.Feeds
 import app.controlme.core.GROUP_ORDER
 import app.controlme.core.Group
 import app.controlme.engine.AppInfo
@@ -114,11 +116,14 @@ private fun SingleAppsView(go: (Route) -> Unit) {
                     leadingContent = { AppIcon(a.pkg) },
                     headlineContent = { Text(a.label, fontWeight = FontWeight.SemiBold) },
                     supportingContent = {
+                        Column {
                         Text(
                             (inGroup?.let { "${Copy.inGroup(it)} · " } ?: "") + Copy.rulesSummary(r, a.pkg in state.rules.appPlans),
                             color = if (g == Group.Banned) Palette.Bad else Palette.Muted,
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        Feed.of(a.pkg)?.let { FeedMark(it, Feeds.rules(state.rules, it)) }
+                        }
                     },
                     trailingContent = { Text("›", color = Palette.Dim) },
                 )

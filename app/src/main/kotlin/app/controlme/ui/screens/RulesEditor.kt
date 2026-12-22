@@ -84,7 +84,7 @@ fun RulesEditor(r: AppRules, forGroup: Boolean, set: (AppRules) -> Unit) {
 }
 
 @Composable
-private fun RuleRow(title: String, sub: String, on: Boolean, onToggle: (Boolean) -> Unit, onClick: (() -> Unit)? = null) {
+internal fun RuleRow(title: String, sub: String, on: Boolean, onToggle: (Boolean) -> Unit, onClick: (() -> Unit)? = null) {
     Row2(title, sub, subColor = if (on) Palette.Accent else Palette.Dim, onClick = if (on) onClick else null) {
         Switch(on, onToggle)
     }

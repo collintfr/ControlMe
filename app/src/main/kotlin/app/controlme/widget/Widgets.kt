@@ -121,20 +121,31 @@ class MediumWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val t = Widgets.today(context)
         val zone = context.engine.env.zone
-        val apps = t.apps.take(MAX_APPS)
+        val apps = t.trackedApps.take(MAX_APPS)
         val labels = apps.associate { it.pkg to context.catalog.label(it.pkg) }
         provideContent { Medium(t, apps, labels, zone) }
     }
 
     @Composable
     private fun Medium(t: Today, apps: List<AppUse>, labels: Map<String, String>, zone: java.time.ZoneId) {
-        val height = LocalSize.current.height
+        val room = LocalSize.current.height
+        // Android can't make a widget shorter than 1 home screen row, and rows can be much taller than the ring.
+        // At 1 row, the card is only as tall as the ring, and the rest of the row stays see-through.
+        val oneRow = room < ONE_ROW_MAX
+        val height = if (oneRow) minOf(room, CARD_HEIGHT) else room
+        Box(GlanceModifier.fillMaxSize().clickable(open), contentAlignment = Alignment.Center) {
+            Card(t, apps, labels, zone, height)
+        }
+    }
+
+    @Composable
+    private fun Card(t: Today, apps: List<AppUse>, labels: Map<String, String>, zone: java.time.ZoneId, height: Dp) {
         Row(
-            GlanceModifier.fillMaxSize().background(bg).cornerRadius(if (height >= 100.dp) 28.dp else 20.dp)
-                .padding(horizontal = 10.dp, vertical = 6.dp).clickable(open),
+            GlanceModifier.fillMaxWidth().height(height).background(bg).cornerRadius(if (height >= 100.dp) 28.dp else 20.dp)
+                .padding(horizontal = 10.dp, vertical = 4.dp).clickable(open),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RingWithTime(t, minOf(height - 12.dp, 96.dp))
+            RingWithTime(t, minOf(height - 8.dp, 96.dp))
             Spacer(GlanceModifier.width(10.dp))
             LazyColumn(GlanceModifier.defaultWeight().fillMaxHeight()) {
                 val lock = t.lockdownNow
@@ -168,7 +179,11 @@ class MediumWidget : GlanceAppWidget() {
         }
     }
 
-    private companion object { const val MAX_APPS = 20 }
+    private companion object {
+        const val MAX_APPS = 20
+        val ONE_ROW_MAX = 150.dp
+        val CARD_HEIGHT = 64.dp
+    }
 }
 
 class SmallWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = SmallWidget() }

@@ -123,6 +123,12 @@ data class Rules(
     /** Changes start right away for 24 hours after you finish setup. */
     val grace: Boolean = true,
     val guardSettings: Boolean = true,
+    /** Rules for parts of apps, like Spotlight in Snapchat. */
+    val feeds: Map<Feed, FeedRules> = emptyMap(),
+    /** Rules for all those parts together. Their time adds up against one limit. */
+    val allFeeds: FeedRules = FeedRules(),
+    /** Shows a floating timer while you watch a feed. */
+    val feedTimer: Boolean = false,
 ) {
     /** The app's own rules. */
     fun app(pkg: String): AppRules = apps[pkg] ?: AppRules()
@@ -217,6 +223,13 @@ sealed interface Edit {
 
     @Serializable @SerialName("guard")
     data class SetGuard(val on: Boolean) : Edit { override val key get() = "guard" }
+
+    /** Changes the rules for one feed, or for all feeds together when [feed] is null. */
+    @Serializable @SerialName("feed")
+    data class SetFeed(val feed: Feed?, val rules: FeedRules) : Edit { override val key get() = "feed:${Feeds.key(feed)}" }
+
+    @Serializable @SerialName("feedTimer")
+    data class SetFeedTimer(val on: Boolean) : Edit { override val key get() = "feedTimer" }
 }
 
 @Serializable
@@ -232,6 +245,9 @@ sealed interface GrantTarget {
 
     @Serializable @SerialName("settings")
     data object Settings : GrantTarget
+
+    @Serializable @SerialName("feed")
+    data class FeedPart(val feed: Feed) : GrantTarget
 }
 
 @Serializable
@@ -289,6 +305,11 @@ data class State(
     val setupDoneAt: Long? = null,
     /** Apps installed after setup that aren't in a group yet, oldest first. ControlMe offers to sort them. */
     val newApps: List<String> = emptyList(),
+    /** epoch day -> feed -> milliseconds watched. Stories have their own keys. */
+    val feedUse: Map<Int, Map<String, Long>> = emptyMap(),
+    /** Feed, or "all" -> the interval running now. */
+    val feedIntervals: Map<String, IntervalUse> = emptyMap(),
+    val feedSession: FeedSession? = null,
 )
 
 /** Facts about the phone that the shell supplies. Not saved. */

@@ -32,6 +32,12 @@ fun AppRulesScreen(pkg: String, go: (Route) -> Unit, back: () -> Unit) {
                 }
             }
         }
+        val feed = Feed.of(pkg)
+        if (feed != null) {
+            CardBox(Modifier.padding(bottom = 12.dp), onClick = { go(Route.Part(feed)) }) {
+                Row2(Copy.partCardTitle(feed), Copy.partCardSub(feed, Feeds.rules(state.rules, feed)), Palette.Accent) { Text("›", color = Palette.Dim) }
+            }
+        }
         if (inGroup != null) SectionLabel(Copy.OWN_RULES)
         RulesEditor(r, forGroup = false, set = set)
         if (r.group == Group.Controlled) {

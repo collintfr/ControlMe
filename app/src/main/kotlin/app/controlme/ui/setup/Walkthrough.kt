@@ -29,7 +29,7 @@ import app.controlme.ui.theme.Palette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-enum class WStep { Welcome, Permissions, Usage, Groups, Total, Lockdown, Overrides, Speed, Done }
+enum class WStep { Welcome, Permissions, Usage, Groups, Parts, Total, Lockdown, Overrides, Speed, Done }
 
 /**
  * The first-run setup. Every change here starts right away, because setup isn't done yet.
@@ -43,6 +43,7 @@ fun Walkthrough(protection: Protection.Status, onRefresh: () -> Unit) {
     val apps = rememberApps()
     var step by rememberSaveable { mutableStateOf(WStep.Welcome) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    var part by remember { mutableStateOf<PartPick?>(null) }
     var sorting by remember { mutableStateOf<List<String>?>(null) }
     var suggested by rememberSaveable { mutableStateOf(state.rules.groups.isNotEmpty()) }
     var usageOn by remember { mutableStateOf(UsageHistory.hasAccess(context)) }
@@ -76,6 +77,11 @@ fun Walkthrough(protection: Protection.Status, onRefresh: () -> Unit) {
         GroupScreen(id, back = { editing = null }, avg = avg)
         return
     }
+    part?.let { p ->
+        BackHandler { part = null }
+        FeedScreen(p.feed, back = { part = null })
+        return
+    }
     val prev = WStep.entries.getOrNull(step.ordinal - 1)
     val next = WStep.entries.getOrNull(step.ordinal + 1)
     BackHandler(prev != null) { prev?.let { step = it } }
@@ -106,6 +112,10 @@ fun Walkthrough(protection: Protection.Status, onRefresh: () -> Unit) {
                 }, onNew = { pkg, name ->
                     context.edit(Edit.SetGroup(Clusters.newId(state.rules.groups.keys), AppGroup(name, setOf(pkg))))
                 }) { pkg, id -> sortInto(context, state.rules, pkg, id) }
+                WStep.Parts -> {
+                    ScreenTitle(Copy.PARTS_TITLE, Copy.PARTS_SUB)
+                    PartsList(state.rules, apps, onOpen = { part = PartPick(it) }) { context.edit(it) }
+                }
                 WStep.Total -> TotalPage(state.rules, avgCountedMin(state, engine.env, avg)) { goal, stepDown ->
                     context.edit(Edit.SetDailyTotal(goal))
                     val current = avgCountedMin(state, engine.env, avg)
@@ -136,6 +146,9 @@ fun Walkthrough(protection: Protection.Status, onRefresh: () -> Unit) {
         }
     }
 }
+
+/** A feed picked to edit. Null means all feeds together. */
+private class PartPick(val feed: Feed?)
 
 private fun avgCountedMin(state: app.controlme.core.State, env: Env, avg: Map<String, Long>): Int? =
     if (avg.isEmpty()) null else (Summary.avgCounted(state.rules, env, avg) / Time.MINUTE).toInt()

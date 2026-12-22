@@ -24,6 +24,7 @@ All user-facing strings live in `core/src/main/kotlin/app/controlme/core/Copy.kt
 ## Architecture: functional core, imperative shell
 - `:core` is pure Kotlin. It has **no Android imports, no I/O, no system clock, and no randomness without a seed**. Time comes in through events. Every rule lives here.
 - The heart of the core is `step(config, state, event) -> Decision(state, effects)`.
+- `:libscrolless` finds video feeds, like Shorts and Spotlight, inside other apps. It holds no rules. Its code comes from Scrolless (GPLv3): keep each file's license header, keep the file and package names, and note your changes at the top of the file. Feed rules live in `core/.../Feeds.kt`.
 - `:app` is the shell. It turns Android signals into `Event`s, runs `Effect`s, stores state, and draws the UI. Keep logic out of it. If you're writing an `if` about a rule in `:app`, move that logic to `:core`.
 
 ## Tests
@@ -34,6 +35,7 @@ All user-facing strings live in `core/src/main/kotlin/app/controlme/core/Copy.kt
 
 ## Commands
 - Core tests: `./gradlew :core:test`
+- Feed detection tests: `./gradlew :libscrolless:testDebugUnitTest`
 - App tests: `./gradlew :app:testDebugUnitTest`
 - Debug APK: `./gradlew :app:assembleDebug` (output: `app/build/outputs/apk/debug/app-debug.apk`)
 - Mockups: `python3 tools/mockups/gen.py docs/mockups`
