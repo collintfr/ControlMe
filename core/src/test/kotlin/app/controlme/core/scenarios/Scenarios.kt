@@ -311,6 +311,23 @@ class Scenarios : FunSpec({
         at("Mon 08:00", 3); home()
         today().limitMin shouldBe 116
     }
+
+    story("16. Trends: you see that this week was lighter, and which app changed") {
+        rules(Rules(dailyTotalMin = 180))
+        fun day(day: String, week: Int, video: Int) {
+            at("$day 09:00", week); open(YOUTUBE); use(video); open(REDDIT); use(30); screenOff()
+        }
+        day("Sun", 0, 5) // ControlMe's first day doesn't count, because it may be partial.
+        for (d in Story.DAYS) day(d, 1, 90)
+        edit(Edit.SetDailyTotal(150))
+        for (d in Story.DAYS) day(d, 2, 60)
+
+        at("Mon 08:00", 3); home()
+        Trends.compare(state, env, today) shouldBe Compared(nowMs = 90 * Time.MINUTE, beforeMs = 120 * Time.MINUTE)
+        Trends.appChanges(state, env, today) shouldBe listOf(AppChange(YOUTUBE, 60 * Time.MINUTE, 90 * Time.MINUTE))
+        // The chart keeps the limit each day had.
+        Trends.byDay(state, env, today, 14).map { it.limitMin }.let { it.first() to it.last() } shouldBe (180 to 150)
+    }
 })
 
 

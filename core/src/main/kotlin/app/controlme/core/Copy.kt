@@ -41,6 +41,40 @@ object Copy {
     const val NO_LIMIT = "No limit"
     const val NOT_COUNTED = "Not counted"
 
+    // Trends
+    const val TRENDS = "Trends"
+    const val TRENDS_SUB = "Apps that count toward your daily total"
+    const val TRENDS_NOT_YET = "ControlMe needs a few full days of use to work out an average."
+    const val LAST_14_DAYS = "14 days"
+    const val LAST_8_WEEKS = "8 weeks"
+    const val TAP_A_BAR = "Tap a bar to see it."
+    const val TREND_LIMIT_KEY = "White line: your limit"
+    const val BIGGEST_CHANGES = "Biggest changes this week"
+    const val SEE_TRENDS = "See trends"
+    fun trendChange(c: Compared): String {
+        val d = c.changeMs ?: return "Average for the last 7 days. ControlMe can compare weeks after about 2 weeks of use."
+        val m = kotlin.math.abs(d) / Time.MINUTE
+        return when {
+            m == 0L -> "Average for the last 7 days. About the same as the week before."
+            d < 0 -> "Average for the last 7 days. Down ${minutes(m)} a day from the week before."
+            else -> "Average for the last 7 days. Up ${minutes(m)} a day from the week before."
+        }
+    }
+    fun trendPoint(p: UsePoint, weeks: Boolean, today: Int): String {
+        val used = p.usedMs?.let { duration(it) }
+        return when {
+            weeks -> "Week of ${shortDate(p.day)}: " + (used?.let { "$it a day" } ?: "no full days yet")
+            p.day == today -> "Today so far: ${used ?: "0m"}"
+            else -> "${date(p.day)}: ${used ?: "no record"}"
+        }
+    }
+    fun trendLimit(min: Int) = "Limit: ${minutes(min.toLong())} a day"
+    fun trendTick(day: Int, weeks: Boolean): String =
+        if (weeks) java.time.LocalDate.ofEpochDay(day.toLong()).let { "${it.monthValue}/${it.dayOfMonth}" } else dayNames[Time.dow(day) - 1].take(1)
+    fun shortDate(day: Int): String = java.time.LocalDate.ofEpochDay(day.toLong()).format(java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.US))
+    fun appWas(a: AppChange) = "${duration(a.nowMs)} a day, was ${duration(a.beforeMs)}"
+    fun changeShort(ms: Long): String = (if (ms < 0) "↓ " else "↑ ") + duration(kotlin.math.abs(ms))
+
     // Breather
     const val BREATHE_TITLE = "Take a breath."
     const val BREATHE_SUB = "Breathe in as the circle grows."

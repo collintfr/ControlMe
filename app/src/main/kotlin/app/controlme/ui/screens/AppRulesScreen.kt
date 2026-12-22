@@ -43,6 +43,9 @@ fun AppRulesScreen(pkg: String, go: (Route) -> Unit, back: () -> Unit) {
             }
         }
 
+        Spacer(Modifier.height(12.dp))
+        CardBox(onClick = { go(Route.Trends(pkg)) }) { Row2(Copy.SEE_TRENDS) { Text("›", color = Palette.Dim) } }
+
         val mine = state.pending.filter { it.edit.key == "app:$pkg" || it.edit.key == "appPlan:$pkg" }
         if (mine.isNotEmpty()) { Spacer(Modifier.height(12.dp)); PendingCards(mine) }
         Spacer(Modifier.height(12.dp))

@@ -47,3 +47,6 @@ Games has a 30-minute limit. On Friday at 7:00 PM you install a new game. Contro
 
 ## 15. Match my pace
 Your daily total starts at 3h, and your plan matches your pace down to 1h. In week 1 you use 2h 30m on 5 days and 2h 55m on 2 days. So week 2's limit is 2h 30m, the time you stayed within on 5 of the 7 days. In week 2 you use almost all of it every day, so week 3's limit drops by the smallest step, to 2h 25m. In week 3 you use only 30 minutes a day. One light week can't cut your limit by more than 20%, so week 4's limit is 1h 56m.
+
+## 16. Trends
+Your daily total is 3h. You install ControlMe on a Sunday. The next week you use YouTube for 1h 30m and Reddit for 30 minutes each day. On that Sunday you lower your total to 2h 30m. The week after, you use YouTube for 1h a day and Reddit for 30 minutes. On Monday, Trends shows an average of 1h 30m a day, down 30m from the week before. YouTube is the only app listed as changed. The chart still shows the 3h limit on the older days. Your first Sunday isn't in the averages, because it may be a partial day.
