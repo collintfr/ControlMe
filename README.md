@@ -1,5 +1,7 @@
 # ControlMe
 
+**WARNING: THIS SOFTWARE IS PROVIDED AS IS WITH NO WARRANTY. IT REQUESTS AND UTILIZES ADMINISTRATIVE PRIVILEGES. THIS APP HAS NOT RECEIVED A SECURITY AUDIT. ALL USAGE AND MODIFICATIONS ARE AT YOUR OWN RISK.** 
+
 ControlMe helps you use your phone less. Unlike Android's Digital Wellbeing, it is hard to get around, but it still lets you override a limit when you really need to.
 
 ## What it does
