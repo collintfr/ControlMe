@@ -87,7 +87,7 @@ class ScreenshotTest {
                 "messages" to AppGroup(Copy.GROUP_MESSAGES, setOf("com.google.android.apps.messaging"), AppRules(Group.Essential)),
             ),
         )
-        e.replaceState(State(rules = rules, setupDoneAt = now - Time.HOUR, newApps = listOf("com.android.camera")))
+        val start = State(rules = rules, setupDoneAt = now - Time.HOUR, newApps = listOf("com.android.camera"))
         val evs = mutableListOf<Event>()
         fun use(pkg: String, from: Int, mins: Int) {
             evs += Event.Foreground(pkg, at(from))
@@ -102,10 +102,8 @@ class ScreenshotTest {
         use("com.instagram.android", 50, 9)
         evs += Event.OverrideEarned(OverrideTarget.App(YT), 5, at(40))
         evs += Event.EditRules(Edit.SetApp(YT, AppRules(Group.Controlled, dailyLimitMin = 90, breatherSec = 30, breakReminderMin = 20)), at(30))
-        for (ev in evs) e.send { ev }
-        val deadline = System.currentTimeMillis() + 10_000
-        while (e.state.value.pending.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(20)
-        Thread.sleep(200)
+        // Work out the state with the core. Sending events and waiting would block the thread the engine needs.
+        e.replaceState(evs.fold(start) { st, ev -> Core.step(e.env, st, ev).state })
     }
 
     private val ready = Protection.Status(accessibility = true, admin = true, notifications = true, battery = false, installUpdates = false)
@@ -121,8 +119,40 @@ class ScreenshotTest {
         File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    @Test fun today() = shot("01-today") { TodayScreen(ready) {} }
-    @Test fun appsList() = shot("02-apps") { AppsScreen {} }
+    @Test fun today() = shot("01-today") { TodayScreen(ready, {}) }
+    @Test fun appsList() = shot("02-apps") { AppsScreen({}, avg) }
+    @Test fun appsSingle() = shot("02b-apps-single") { AppsScreen({}, avg, startView = 1) }
+    /** Sets today's use directly, so these pictures look the same at any time of day. */
+    private fun useToday() {
+        val s = ctx.engine.state.value
+        val day = Time.day(ctx.engine.time(), ctx.engine.env.zone)
+        val mins = mapOf("com.google.android.apps.messaging" to 38, YT to 52, "com.reddit.frontpage" to 21, "com.android.chrome" to 14,
+            "com.instagram.android" to 9, "com.google.android.apps.maps" to 12, "com.zhiliaoapp.musically" to 2, "com.android.settings" to 4)
+        ctx.engine.replaceState(s.copy(usage = mapOf(day to mins.mapValues { it.value * Time.MINUTE }), session = null))
+    }
+    @Test fun todayGroups() = todayShot("01b-today-groups") { Tall { TodayScreen(ready, {}, startByGroup = true) } }
+    @Test fun todayApps() = todayShot("01c-today-apps") { Tall { TodayScreen(ready, {}) } }
+    @Test fun bottomMenu() = shot("32-bottom-menu") {
+        androidx.compose.foundation.layout.Column { repeat(4) { app.controlme.ui.BottomMenu(it) {} } }
+    }
+    private fun todayShot(name: String, content: @Composable () -> Unit) { useToday(); shot(name, content) }
+    private fun planWith(p: StepDownPlan?) {
+        val s = ctx.engine.state.value
+        ctx.engine.replaceState(s.copy(rules = s.rules.copy(totalPlan = p), plans = emptyMap(), pending = emptyList()))
+    }
+    private val basePlan get() = ctx.engine.state.value.rules.totalPlan!!
+    @Test fun planMinutes() { planWith(basePlan.copy(amount = StepAmount.Minutes(15))); shot("11b-plan-minutes") { Tall { PlanScreen(null, {}, {}) } } }
+    @Test fun planPace() { planWith(basePlan.copy(amount = StepAmount.Pace)); shot("11c-plan-pace") { Tall { PlanScreen(null, {}, {}) } } }
+    @Test fun planNone() { planWith(null); shot("11d-plan-none") { Tall { PlanScreen(null, {}, {}) } } }
+
+    /** Shrinks a screen by half, so a picture shows twice as much of it. */
+    @Composable private fun Tall(content: @Composable () -> Unit) {
+        val d = androidx.compose.ui.platform.LocalDensity.current
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density / 1.7f, d.fontScale)) {
+            Box(Modifier.padding(end = 250.dp)) { content() }
+        }
+    }
     @Test fun appRules() = shot("03-app-rules") { AppRulesScreen(YT, {}, {}) }
     @Test fun breather() = shot("04-breather") { CoverScreen(CoverRequest.Breather("com.reddit.frontpage", 60, 4), {}, {}) }
     @Test fun timesUp() = shot("05-times-up") {

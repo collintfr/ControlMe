@@ -91,7 +91,8 @@ class CoreProps : FunSpec({
             val t0 = Gens.BASE + 9 * Time.HOUR
             val s0 = State(rules = r, setupDoneAt = 0L)
             val after = Core.step(env, s0, Event.EditRules(e, t0)).state
-            val dir = Strictness.compare(r, Strictness.apply(r, e), Time.day(t0, env.zone))
+            val dir = Strictness.compare(r, Strictness.apply(r, e), Time.day(t0, env.zone),
+                Limits.settlePlans(State(rules = r), env, Time.day(t0, env.zone)).plans)
             val applied = Strictness.apply(r, e)
             val later = Core.step(env, after, Event.Tick(t0 + wait)).state
             if (dir == Dir.Looser) {

@@ -181,8 +181,8 @@ object Core {
         )
         val rules = Strictness.apply(s.rules, edit)
         val plans = when (edit) {
-            is Edit.SetTotalPlan -> s.plans - Limits.TOTAL_KEY
-            is Edit.SetAppPlan -> s.plans - Limits.appKey(edit.pkg)
+            is Edit.SetTotalPlan -> if (edit.plan == s.rules.totalPlan) s.plans else s.plans - Limits.TOTAL_KEY
+            is Edit.SetAppPlan -> if (edit.plan == s.rules.appPlans[edit.pkg]) s.plans else s.plans - Limits.appKey(edit.pkg)
             else -> s.plans
         }
         return s.copy(rules = rules, plans = plans, newApps = s.newApps.filter { rules.groupOf(it) == null })
@@ -334,7 +334,7 @@ object Core {
         val next = Strictness.apply(s.rules, e.edit)
         val others = s.pending.filterNot { it.edit.key == e.edit.key }
         // A reset also undoes setup, which turns every change instant, so it always counts as looser.
-        val dir = if (e.edit is Edit.ResetAll) Dir.Looser else Strictness.compare(s.rules, next, today)
+        val dir = if (e.edit is Edit.ResetAll) Dir.Looser else Strictness.compare(s.rules, next, today, s.plans)
         val delay = s.rules.loosenDelayMin * Time.MINUTE
         val out = if (dir != Dir.Looser || delay <= 0 || changesStartNow(s, e.at)) {
             applyNow(s, e.edit).copy(pending = others)

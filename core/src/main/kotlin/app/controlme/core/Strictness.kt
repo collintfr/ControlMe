@@ -60,9 +60,10 @@ object Strictness {
         else (0 until Time.DAY_MINUTES).filter { m -> windows.any { m in it } }.toSet()
 
     /** Compares limits day by day over the horizon. Mixed results count as Looser. */
-    fun series(a: StepDownPlan?, aFixed: Int?, b: StepDownPlan?, bFixed: Int?, today: Int): Dir {
-        val xs = a?.let { StepDown.limits(it, today, HORIZON_DAYS) }
-        val ys = b?.let { StepDown.limits(it, today, HORIZON_DAYS) }
+    fun series(a: StepDownPlan?, aFixed: Int?, b: StepDownPlan?, bFixed: Int?, today: Int, record: PlanRecord? = null): Dir {
+        val xs = a?.let { StepDown.limits(it, today, HORIZON_DAYS, record) }
+        // Changing a plan clears its record. An unchanged plan keeps it.
+        val ys = b?.let { StepDown.limits(it, today, HORIZON_DAYS, record.takeIf { a == b }) }
         return combine((0 until HORIZON_DAYS).map { i -> limit(xs?.get(i) ?: aFixed, ys?.get(i) ?: bFixed) })
     }
 
@@ -84,8 +85,8 @@ object Strictness {
     /** A step-down plan only applies to an app's own rules. */
     private fun planFor(r: Rules, pkg: String) = r.appPlans[pkg]?.takeIf { r.app(pkg).group == Group.Controlled }
 
-    /** Compares the rules that apply to one app, from its own rules or its group's. */
-    fun app(a: Rules, b: Rules, pkg: String, today: Int): Dir {
+    /** Compares the rules that apply to one app, from its own rules or its group's. [records] says where [a]'s plans are now. */
+    fun app(a: Rules, b: Rules, pkg: String, today: Int, records: Map<String, PlanRecord> = emptyMap()): Dir {
         val ra = a.effective(pkg)
         val rb = b.effective(pkg)
         val rank = higher(groupRank(ra.group), groupRank(rb.group))
@@ -96,7 +97,7 @@ object Strictness {
         val pa = planFor(a, pkg)
         val pb = planFor(b, pkg)
         val limitDir = if (pa == null && pb == null) limit(x.dailyLimitMin, y.dailyLimitMin)
-        else series(pa, x.dailyLimitMin, pb, y.dailyLimitMin, today)
+        else series(pa, x.dailyLimitMin, pb, y.dailyLimitMin, today, records[Limits.appKey(pkg)])
         // Sharing a limit with more apps is stricter. It only matters when there is a limit to share.
         val capped = listOf(x.dailyLimitMin, y.dailyLimitMin, x.maxOpensPerDay, y.maxOpensPerDay, pa, pb).any { it != null }
         val poolDir = if (capped) allowSet(b.pool(pkg), a.pool(pkg)) else Dir.Same
@@ -115,11 +116,11 @@ object Strictness {
         )
     }
 
-    fun total(a: Rules, b: Rules, today: Int): Dir {
+    fun total(a: Rules, b: Rules, today: Int, records: Map<String, PlanRecord> = emptyMap()): Dir {
         val pa = a.totalPlan
         val pb = b.totalPlan
         val lim = if (pa == null && pb == null) limit(a.dailyTotalMin, b.dailyTotalMin)
-        else series(pa, a.dailyTotalMin, pb, b.dailyTotalMin, today)
+        else series(pa, a.dailyTotalMin, pb, b.dailyTotalMin, today, records[Limits.TOTAL_KEY])
         return combine(listOf(lim, pause(pa, pb)))
     }
 
@@ -133,11 +134,11 @@ object Strictness {
         ),
     )
 
-    fun compare(a: Rules, b: Rules, today: Int): Dir = combine(
+    fun compare(a: Rules, b: Rules, today: Int, records: Map<String, PlanRecord> = emptyMap()): Dir = combine(
         sequence {
             val members = (a.groups.values + b.groups.values).flatMap { it.apps }
-            for (pkg in a.apps.keys + b.apps.keys + a.appPlans.keys + b.appPlans.keys + members) yield(app(a, b, pkg, today))
-            yield(total(a, b, today))
+            for (pkg in a.apps.keys + b.apps.keys + a.appPlans.keys + b.appPlans.keys + members) yield(app(a, b, pkg, today, records))
+            yield(total(a, b, today, records))
             yield(blockBits(Lockdowns.weekCoverage(a.lockdown), Lockdowns.weekCoverage(b.lockdown)))
             yield(overrides(a.overrides, b.overrides))
             yield(limit(a.breakReminderMin, b.breakReminderMin))

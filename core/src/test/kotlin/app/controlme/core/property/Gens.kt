@@ -68,6 +68,7 @@ object Gens {
     val amount: Arb<StepAmount> = Arb.choice(
         Arb.int(0..50).map { StepAmount.Percent(it) },
         Arb.int(0..60).map { StepAmount.Minutes(it) },
+        Arb.constant(StepAmount.Pace),
     )
 
     val plan: Arb<StepDownPlan> = arbitrary {

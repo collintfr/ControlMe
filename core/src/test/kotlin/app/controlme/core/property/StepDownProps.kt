@@ -7,6 +7,8 @@ import io.kotest.matchers.ints.shouldBeLessThanOrEqual
 import io.kotest.matchers.shouldBe
 import io.kotest.property.Arb
 import io.kotest.property.arbitrary.int
+import io.kotest.property.arbitrary.list
+import io.kotest.property.arbitrary.long
 import io.kotest.property.arbitrary.set
 import io.kotest.property.checkAll
 
@@ -76,6 +78,75 @@ class StepDownProps : FunSpec({
             val once = StepDown.decide(p, null, p.startDay + a + b, used)
             val twice = StepDown.decide(p, StepDown.decide(p, null, p.startDay + a, used), p.startDay + a + b, used)
             twice shouldBe once
+        }
+    }
+})
+
+class StepDownPaceProps : FunSpec({
+    val week = Arb.list(Arb.long(0L..900L), 7..7)
+
+    test("a pace step stays between the smallest and largest drop, and never passes the stop point") {
+        checkAll(Gens.plan, Arb.int(0..600), week) { p0, limit, used ->
+            val p = p0.copy(amount = StepAmount.Pace)
+            val next = StepDown.pace(limit, p, used)
+            if (limit <= p.floorMin) next shouldBe limit
+            else {
+                next shouldBeLessThanOrEqual maxOf(p.floorMin, limit - StepDown.PACE_LEAST_MIN)
+                next shouldBeGreaterThanOrEqual maxOf(p.floorMin, minOf(limit - StepDown.PACE_LEAST_MIN, limit - limit * StepDown.PACE_MOST_PCT / 100))
+            }
+        }
+    }
+
+    test("using less never gives a higher next limit") {
+        checkAll(Gens.plan, Arb.int(0..600), week, Arb.int(0..6), Arb.long(0L..300L)) { p0, limit, used, i, less ->
+            val p = p0.copy(amount = StepAmount.Pace)
+            val lighter = used.mapIndexed { j, u -> if (j == i) maxOf(0L, u - less) else u }
+            StepDown.pace(limit, p, lighter) shouldBeLessThanOrEqual StepDown.pace(limit, p, used)
+        }
+    }
+
+    test("a pace plan never drops slower than its forecast, and never goes up") {
+        checkAll(Gens.plan, Arb.int(0..200), Gens.usage) { p0, o, u ->
+            val p = p0.copy(amount = StepAmount.Pace, pauseIfOverDays = null)
+            val d = p.startDay + o
+            val rec = StepDown.decide(p, null, d) { (u[it]?.values?.sum() ?: 0L) / Time.MINUTE }
+            StepDown.limitOn(p, d, rec) shouldBeLessThanOrEqual StepDown.limitOn(p, d)
+            StepDown.limitOn(p, d, rec) shouldBeLessThanOrEqual StepDown.limitOn(p, d - 1, rec)
+        }
+    }
+})
+
+class StepDownEditProps : FunSpec({
+    val used = { u: Map<Int, Map<String, Long>> -> { d: Int -> (u[d]?.values?.sum() ?: 0L) / Time.MINUTE } }
+
+    test("restarting a plan from today keeps today's limit and every step ahead") {
+        checkAll(Gens.plan, Arb.int(0..200), Gens.usage) { p, o, u ->
+            val today = p.startDay + o
+            val rec = StepDown.decide(p, null, today, used(u))
+            val again = StepDown.fromToday(p, rec, today)
+            StepDown.limits(again, today, 200).toList() shouldBe StepDown.limits(p, today, 200, rec).toList()
+        }
+    }
+
+    test("a new way to step down is compared with the limit you have now") {
+        checkAll(Gens.plan, Arb.int(0..200), Gens.usage, Gens.amount) { p, o, u, amount ->
+            val today = p.startDay + o
+            val rec = StepDown.decide(p, null, today, used(u))
+            val now = StepDown.limitOn(p, today, rec)
+            val before = Rules(totalPlan = p)
+            val higher = p.copy(startMin = now + 1, startDay = today, amount = amount)
+            Strictness.total(before, before.copy(totalPlan = higher), today, mapOf(Limits.TOTAL_KEY to rec)) shouldBe Dir.Looser
+            Strictness.total(before, before, today, mapOf(Limits.TOTAL_KEY to rec)) shouldBe Dir.Same
+        }
+    }
+
+    test("a fixed amount picked from a number of weeks finishes in that many weeks or sooner") {
+        checkAll(Gens.plan, Arb.int(1..52)) { p0, weeks ->
+            val p = p0.copy(amount = StepAmount.Minutes(StepDown.minutesFor(p0.startMin, p0.floorMin, weeks)))
+            StepDown.limitOn(p, p.startDay + 7 * weeks) shouldBeLessThanOrEqual maxOf(p.floorMin, minOf(p.startMin, p.floorMin))
+            val end = StepDown.finishDay(p, null, p.startDay)!!
+            StepDown.limitOn(p, end) shouldBeLessThanOrEqual p.floorMin
+            end shouldBeLessThanOrEqual p.startDay + 7 * weeks
         }
     }
 })

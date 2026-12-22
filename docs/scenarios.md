@@ -44,3 +44,6 @@ You finish setup at 9:00 AM on Monday, with a 1-hour wait for looser changes. At
 ## 14. New app
 Games has a 30-minute limit. On Friday at 7:00 PM you install a new game. ControlMe sends a notification: "You installed it. Tap to put it in a group." The Today screen shows "1 new app to sort." You tap Sort now and put the game in Games. It starts right away, because a group with a limit is stricter. The game leaves the list and has the 30-minute limit.
 
+
+## 15. Match my pace
+Your daily total starts at 3h, and your plan matches your pace down to 1h. In week 1 you use 2h 30m on 5 days and 2h 55m on 2 days. So week 2's limit is 2h 30m, the time you stayed within on 5 of the 7 days. In week 2 you use almost all of it every day, so week 3's limit drops by the smallest step, to 2h 25m. In week 3 you use only 30 minutes a day. One light week can't cut your limit by more than 20%, so week 4's limit is 1h 56m.
