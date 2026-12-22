@@ -126,6 +126,15 @@ data class Rules(
     fun groupOf(pkg: String): Pair<String, AppGroup>? = groups.entries.firstOrNull { pkg in it.value.apps }?.toPair()
 
     /** True when the app has no rules of its own and is in a group, so the group's rules apply. */
+    /**
+     * The apps you can add to group [groupId], from [all]. By default these are apps in no group.
+     * With [includeOtherGroups], apps in other groups are listed too. Adding one moves it.
+     */
+    fun addChoices(all: List<String>, groupId: String, includeOtherGroups: Boolean): List<String> = all.filter { pkg ->
+        val now = groupOf(pkg)?.first
+        now == null || (includeOtherGroups && now != groupId)
+    }
+
     fun followsGroup(pkg: String): Boolean = app(pkg).group == Group.Normal && groupOf(pkg) != null
 
     /** The rules that apply to the app: its own, or else its group's. */
@@ -150,6 +159,10 @@ data class Rules(
 @Serializable
 sealed interface Edit {
     val key: String
+
+    /** Clears every rule and starts setup again. Today's use and the overrides you've used this week stay. */
+    @Serializable @SerialName("reset")
+    data object ResetAll : Edit { override val key get() = "reset" }
 
     @Serializable @SerialName("app")
     data class SetApp(val pkg: String, val rules: AppRules) : Edit { override val key get() = "app:$pkg" }
@@ -247,6 +260,8 @@ data class State(
     val plans: Map<String, PlanRecord> = emptyMap(),
     /** When you finished the setup walkthrough. Until then, every change starts right away. */
     val setupDoneAt: Long? = null,
+    /** Apps installed after setup that aren't in a group yet, oldest first. ControlMe offers to sort them. */
+    val newApps: List<String> = emptyList(),
 )
 
 /** Facts about the phone that the shell supplies. Not saved. */

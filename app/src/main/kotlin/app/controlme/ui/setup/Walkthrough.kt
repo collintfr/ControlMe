@@ -41,6 +41,7 @@ fun Walkthrough(protection: Protection.Status, onRefresh: () -> Unit) {
     val apps = rememberApps()
     var step by rememberSaveable { mutableStateOf(WStep.Welcome) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    var sorting by remember { mutableStateOf<List<String>?>(null) }
     var suggested by rememberSaveable { mutableStateOf(state.rules.groups.isNotEmpty()) }
     var usageOn by remember { mutableStateOf(UsageHistory.hasAccess(context)) }
     LifecycleResumeEffect(Unit) {
@@ -61,6 +62,13 @@ fun Walkthrough(protection: Protection.Status, onRefresh: () -> Unit) {
         }
     }
 
+    sorting?.let { queue ->
+        BackHandler { sorting = null }
+        SortOneByOne(queue, state.rules, apps, avg, onDone = { sorting = null },
+            onPick = { pkg, id -> sortInto(context, state.rules, pkg, id) },
+            onNew = { pkg, name -> context.edit(Edit.SetGroup(Clusters.newId(state.rules.groups.keys), AppGroup(name, setOf(pkg)))) })
+        return
+    }
     editing?.let { id ->
         BackHandler { editing = null }
         GroupScreen(id, back = { editing = null }, avg = avg)
@@ -86,7 +94,10 @@ fun Walkthrough(protection: Protection.Status, onRefresh: () -> Unit) {
                 WStep.Usage -> UsagePage(usageOn, if (usageOn) Summary.avgCounted(state.rules, engine.env, avg) else null) {
                     UsageHistory.open(context)
                 }
-                WStep.Groups -> GroupsPage(state.rules, apps, avg, onOpen = { editing = it }, onAdd = {
+                WStep.Groups -> GroupsPage(state.rules, apps, avg, onSort = { onlyLoose ->
+                    sorting = apps.filter { !onlyLoose || state.rules.groupOf(it.pkg) == null }
+                        .sortedByDescending { avg[it.pkg] ?: 0L }.map { it.pkg }
+                }, onOpen = { editing = it }, onAdd = {
                     val id = Clusters.newId(state.rules.groups.keys)
                     context.edit(Edit.SetGroup(id, AppGroup(Copy.NEW_GROUP)))
                     editing = id
@@ -168,10 +179,22 @@ fun UsagePage(on: Boolean, avgCountedMs: Long?, onAllow: () -> Unit) {
 @Composable
 fun GroupsPage(
     rules: Rules, apps: List<AppInfo>, avg: Map<String, Long>,
+    onSort: (onlyLoose: Boolean) -> Unit = {},
     onOpen: (String) -> Unit, onAdd: () -> Unit, onAssign: (pkg: String, groupId: String) -> Unit,
 ) {
     var assigning by remember { mutableStateOf<AppInfo?>(null) }
     ScreenTitle(Copy.W_GROUPS_TITLE, Copy.W_GROUPS_SUB)
+    val looseCount = apps.count { rules.groupOf(it.pkg) == null }
+    CardBox(Modifier.padding(vertical = 6.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            Text(Copy.SORT_TITLE, style = MaterialTheme.typography.titleMedium)
+            Text(Copy.SORT_HELP, color = Palette.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ onSort(false) }, enabled = apps.isNotEmpty()) { Text(Copy.sortAll(apps.size)) }
+                if (looseCount > 0) OutlinedButton({ onSort(true) }) { Text(Copy.sortLoose(looseCount)) }
+            }
+        }
+    }
     val order = Clusters.KINDS.map { it.id }
     val groups = rules.groups.entries.sortedBy { order.indexOf(it.key).let { i -> if (i < 0) Int.MAX_VALUE else i } }
     for ((id, g) in groups) {
@@ -330,3 +353,85 @@ fun DonePage(rules: Rules) {
     }
     InfoNote(if (rules.grace) Copy.W_DONE_GRACE else Copy.looserWait(rules.loosenDelayMin))
 }
+
+/**
+ * Shows your apps one at a time. Tap a group, make a new one, or choose No group, and the next app comes up.
+ * [queue] is fixed when you start, so moving an app doesn't change the order.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SortOneByOne(
+    queue: List<String>, rules: Rules, apps: List<AppInfo>, avg: Map<String, Long>,
+    onDone: (handled: Int) -> Unit, onPick: (pkg: String, groupId: String?) -> Unit, onNew: (pkg: String, name: String) -> Unit,
+    start: Int = 0,
+) {
+    var i by remember { mutableStateOf(start) }
+    var naming by remember { mutableStateOf(false) }
+    if (i >= queue.size) { LaunchedEffect(Unit) { onDone(queue.size) }; return }
+    val pkg = queue[i]
+    val label = apps.firstOrNull { it.pkg == pkg }?.label ?: pkg
+    val now = rules.groupOf(pkg)
+    val next = { i += 1 }
+    val order = Clusters.KINDS.map { it.id }
+    val groups = rules.groups.entries.sortedBy { order.indexOf(it.key).let { n -> if (n < 0) Int.MAX_VALUE else n } }
+
+    Column(Modifier.fillMaxSize()) {
+        LinearProgressIndicator(progress = { i / queue.size.toFloat() }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp))
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            ScreenTitle(Copy.SORT_TITLE, Copy.sortProgress(i + 1, queue.size), onBack = { onDone(i) })
+            Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                AppIcon(pkg, 72.dp)
+                Text(label, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 12.dp))
+                avg[pkg]?.takeIf { it > 0 }?.let { Text(Copy.perDay(it), color = Palette.Muted) }
+                Text(now?.let { Copy.inGroup(it.second.name) } ?: Copy.W_NOT_IN_GROUP, color = Palette.Accent,
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+            }
+            SectionLabel(Copy.PUT_IT_IN)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for ((id, g) in groups) {
+                    FilterChip(now?.first == id, { onPick(pkg, id); next() }, { Text(g.name) })
+                }
+                AssistChip({ naming = true }, { Text(Copy.ADD_A_GROUP) })
+                FilterChip(now == null, { onPick(pkg, null); next() }, { Text(Copy.NO_GROUP) })
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton({ if (i > 0) i -= 1 else onDone(0) }) { Text(Copy.BACK) }
+            Spacer(Modifier.weight(1f))
+            TextButton({ onDone(i) }) { Text(Copy.SORT_STOP) }
+            Button(next) { Text(if (now == null) Copy.SKIP else Copy.KEEP) }
+        }
+    }
+    if (naming) RenameDialog("", { naming = false }, title = Copy.NEW_GROUP) { name ->
+        onNew(pkg, name); naming = false; next()
+    }
+}
+
+/** Puts [pkg] in group [id], or takes it out of its group when [id] is null. */
+fun sortInto(context: android.content.Context, rules: Rules, pkg: String, id: String?) {
+    val now = rules.groupOf(pkg)
+    when {
+        id == null && now != null -> context.edit(Edit.SetGroup(now.first, now.second.copy(apps = now.second.apps - pkg)))
+        id != null -> rules.groups[id]?.let { g -> context.edit(Edit.SetGroup(id, g.copy(apps = g.apps + pkg))) }
+    }
+}
+
+/** Sorts apps you installed after setup, one at a time. */
+@Composable
+fun SortNewAppsScreen(avg: Map<String, Long>, back: () -> Unit) {
+    val context = LocalContext.current
+    val state = rememberState()
+    val apps = rememberApps()
+    // Keep the list fixed while you sort, so apps don't jump as they leave the queue.
+    val queue = remember { state.newApps }
+    if (queue.isEmpty()) { LaunchedEffect(Unit) { back() }; return }
+    SortOneByOne(queue, state.rules, apps, avg,
+        onDone = { handled ->
+            val done = queue.take(handled).toSet()
+            if (done.isNotEmpty()) context.engine.send { Event.NewAppsSorted(done, it) }
+            back()
+        },
+        onPick = { pkg, id -> sortInto(context, state.rules, pkg, id) },
+        onNew = { pkg, name -> context.edit(Edit.SetGroup(Clusters.newId(state.rules.groups.keys), AppGroup(name, setOf(pkg)))) })
+}
+

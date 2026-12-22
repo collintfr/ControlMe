@@ -56,6 +56,14 @@ object Notifications {
         NotificationManagerCompat.from(context).notify(id, n)
     }
 
+    /** Opens ControlMe on the screen that sorts new apps. */
+    fun sortNewAppsIntent(context: Context): PendingIntent = PendingIntent.getActivity(
+        context, 1,
+        Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_SORT_NEW, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
     fun uninstallIntent(context: Context, pkg: String): PendingIntent = PendingIntent.getActivity(
         context, pkg.hashCode(),
         Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -67,4 +75,5 @@ object Notifications {
     const val ID_BANNED = 12
     const val ID_UPDATE = 13
     const val ID_OVERRIDES = 14
+    const val ID_NEW_APPS = 15
 }

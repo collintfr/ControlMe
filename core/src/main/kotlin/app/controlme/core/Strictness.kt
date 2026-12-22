@@ -163,5 +163,6 @@ object Strictness {
             r.copy(groups = if (g == null) others else others + (e.id to g))
         }
         is Edit.SetGuard -> r.copy(guardSettings = e.on)
+        is Edit.ResetAll -> Rules()
     }
 }

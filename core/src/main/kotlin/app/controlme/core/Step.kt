@@ -12,7 +12,11 @@ sealed interface Event {
     /** Sent about every 30 seconds while the screen is on. */
     data class Tick(override val at: Long) : Event
     data class ScreenOff(override val at: Long) : Event
-    data class PackageAdded(val pkg: String, override val at: Long) : Event
+    /** A new app was installed. [launchable] is true if it has a home screen icon. */
+    data class PackageAdded(val pkg: String, override val at: Long, val launchable: Boolean = true) : Event
+    data class PackageRemoved(val pkg: String, override val at: Long) : Event
+    /** You sorted these new apps, or chose not to. */
+    data class NewAppsSorted(val pkgs: Set<String>, override val at: Long) : Event
 
     /** You opened a page ControlMe guards: its own Android settings, or a store page. */
     data class GuardedPage(val page: Page, override val at: Long) : Event
@@ -59,6 +63,8 @@ sealed interface Effect {
     data class LockdownSoon(val startsAt: Long) : Effect
     data class LockdownStarted(val endsAt: Long) : Effect
     data class AskUninstall(val pkg: String) : Effect
+    /** A new app to sort into a group. [waiting] is how many new apps are waiting, this one included. */
+    data class NewApp(val pkg: String, val waiting: Int) : Effect
     data class Launch(val pkg: String) : Effect
     data object NoOverridesLeft : Effect
     data object RefreshWidget : Effect
@@ -155,13 +161,19 @@ object Core {
     }
 
     private fun applyNow(s: State, edit: Edit): State {
+        // A reset keeps what you've used, so it can't hand you fresh time or overrides.
+        if (edit is Edit.ResetAll) return State(
+            usage = s.usage, opens = s.opens, session = s.session,
+            overrideWeek = s.overrideWeek, overridesUsed = s.overridesUsed, nextId = s.nextId,
+            lastApp = s.lastApp, lastSeen = s.lastSeen, gaps = s.gaps,
+        )
         val rules = Strictness.apply(s.rules, edit)
         val plans = when (edit) {
             is Edit.SetTotalPlan -> s.plans - Limits.TOTAL_KEY
             is Edit.SetAppPlan -> s.plans - Limits.appKey(edit.pkg)
             else -> s.plans
         }
-        return s.copy(rules = rules, plans = plans)
+        return s.copy(rules = rules, plans = plans, newApps = s.newApps.filter { rules.groupOf(it) == null })
     }
 
     private fun blockEffect(env: Env, s: State, pkg: String, reason: BlockReason, at: Long) = Effect.Block(
@@ -179,8 +191,18 @@ object Core {
             s.copy(session = null, lastApp = s.session?.let { LastApp(it.pkg, e.at) } ?: s.lastApp),
             listOf(Effect.RefreshWidget),
         )
-        is Event.PackageAdded ->
-            if (s.rules.effective(e.pkg).group == Group.Banned) Decision(s, listOf(Effect.AskUninstall(e.pkg))) else Decision(s)
+        is Event.PackageAdded -> {
+            val banned = s.rules.effective(e.pkg).group == Group.Banned
+            val toSort = e.launchable && s.setupDoneAt != null && s.rules.groupOf(e.pkg) == null &&
+                e.pkg != env.self && e.pkg !in env.alwaysAllowed && e.pkg !in s.newApps && !banned
+            when {
+                banned -> Decision(s, listOf(Effect.AskUninstall(e.pkg)))
+                toSort -> Decision(s.copy(newApps = s.newApps + e.pkg), listOf(Effect.NewApp(e.pkg, s.newApps.size + 1)))
+                else -> Decision(s)
+            }
+        }
+        is Event.PackageRemoved -> Decision(s.copy(newApps = s.newApps - e.pkg))
+        is Event.NewAppsSorted -> Decision(s.copy(newApps = s.newApps.filterNot { it in e.pkgs }))
         is Event.GuardedPage -> when (val p = e.page) {
             Page.ControlMeSettings ->
                 if (s.rules.guardSettings && !Gate.hasGrant(s, GrantTarget.Settings, e.at)) {
@@ -299,7 +321,8 @@ object Core {
         val today = Time.day(e.at, env.zone)
         val next = Strictness.apply(s.rules, e.edit)
         val others = s.pending.filterNot { it.edit.key == e.edit.key }
-        val dir = Strictness.compare(s.rules, next, today)
+        // A reset also undoes setup, which turns every change instant, so it always counts as looser.
+        val dir = if (e.edit is Edit.ResetAll) Dir.Looser else Strictness.compare(s.rules, next, today)
         val delay = s.rules.loosenDelayMin * Time.MINUTE
         val out = if (dir != Dir.Looser || delay <= 0 || changesStartNow(s, e.at)) {
             applyNow(s, e.edit).copy(pending = others)

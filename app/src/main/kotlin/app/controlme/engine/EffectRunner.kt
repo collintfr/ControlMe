@@ -46,6 +46,11 @@ class EffectRunner(private val context: Context, private val engine: Engine, pri
             is Effect.LockdownStarted -> Notifications.show(
                 context, Notifications.ID_LOCKDOWN, Notifications.REMINDERS, Copy.LOCKDOWN_ON, Copy.lockdownStarted(e.endsAt, zone),
             )
+            is Effect.NewApp -> Notifications.show(
+                context, Notifications.ID_NEW_APPS, Notifications.REMINDERS, Copy.NEW_APP_TITLE,
+                if (e.waiting == 1) Copy.newAppBody(catalog.label(e.pkg)) else Copy.newAppsBody(e.waiting),
+                Notifications.sortNewAppsIntent(context),
+            )
             is Effect.AskUninstall -> {
                 val label = catalog.label(e.pkg)
                 Notifications.show(

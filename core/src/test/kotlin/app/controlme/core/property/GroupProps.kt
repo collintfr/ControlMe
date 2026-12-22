@@ -29,6 +29,41 @@ class GroupProps : FunSpec({
         }
     }
 
+    test("new apps to sort are never in a group, never repeat, and are never always-allowed apps") {
+        checkAll(cfg, Gens.rules, Gens.events) { r, evs ->
+            var s = Core.step(env, State(rules = r), Event.SetupFinished(Gens.BASE)).state
+            for (e in evs) {
+                s = Core.step(env, s, e).state
+                s.newApps.toSet().size shouldBe s.newApps.size
+                for (p in s.newApps) {
+                    s.rules.groupOf(p) shouldBe null
+                    (p in env.alwaysAllowed || p == env.self) shouldBe false
+                }
+            }
+        }
+    }
+
+    test("before setup is done, new apps aren't queued") {
+        checkAll(cfg, Gens.pkg, Gens.rules) { p, r ->
+            Core.step(env, State(rules = r), Event.PackageAdded(p, noon)).state.newApps shouldBe emptyList()
+        }
+    }
+
+    test("add apps lists apps in no group, plus apps in other groups only when you ask") {
+        checkAll(cfg, Gens.rules, Arb.boolean()) { r, others ->
+            val id = r.groups.keys.firstOrNull() ?: "new"
+            val shown = r.addChoices(Gens.pkgs, id, others).toSet()
+            for (p in Gens.pkgs) {
+                val now = r.groupOf(p)?.first
+                (p in shown) shouldBe when {
+                    now == null -> true
+                    now == id -> false
+                    else -> others
+                }
+            }
+        }
+    }
+
     test("in a shared group, once the apps together reach the limit, every app in it is blocked") {
         checkAll(cfg, Arb.list(Gens.pkg, 2..5), Arb.int(1..120), Gens.usage) { members, limit, u ->
             val apps = members.toSet()
@@ -144,6 +179,16 @@ class ClusterProps : FunSpec({
             val groups = Clusters.suggest(apps)
             for (a in apps.distinctBy { it.pkg }) groups.entries.firstOrNull { a.pkg in it.value.apps }?.key shouldBe Clusters.kindOf(a)?.id
         }
+    }
+
+    test("each well-known app is listed in only one group") {
+        val all = Clusters.KNOWN_LISTS.flatMap { it.second }
+        all.groupingBy { it }.eachCount().filterValues { it > 1 }.keys shouldBe emptySet()
+    }
+
+    test("every suggested group has a different id and name") {
+        Clusters.KINDS.map { it.id }.toSet().size shouldBe Clusters.KINDS.size
+        Clusters.KINDS.map { it.name }.toSet().size shouldBe Clusters.KINDS.size
     }
 
     test("well-known apps always go to their own group") {

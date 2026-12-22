@@ -20,6 +20,7 @@ import app.controlme.engine
 import app.controlme.engine.Protection
 import app.controlme.ui.screens.*
 import app.controlme.ui.setup.Walkthrough
+import app.controlme.ui.setup.SortNewAppsScreen
 import androidx.compose.foundation.background
 import app.controlme.ui.theme.ControlMeTheme
 import app.controlme.ui.theme.Palette
@@ -33,6 +34,7 @@ sealed interface Route {
     data class AppPlan(val pkg: String) : Route
     data object Lockdown : Route
     data object Setup : Route
+    data object SortNewApps : Route
     data class Group(val id: String) : Route
 }
 
@@ -40,8 +42,20 @@ sealed interface Route {
 fun android.content.Context.edit(e: Edit) = engine.send { Event.EditRules(e, it) }
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_SORT_NEW = "sort_new_apps"
+        /** Set when a "new app" notification opens ControlMe. */
+        val sortRequest = kotlinx.coroutines.flow.MutableStateFlow(false)
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_SORT_NEW, false)) sortRequest.value = true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent.getBooleanExtra(EXTRA_SORT_NEW, false)) sortRequest.value = true
         enableEdgeToEdge()
         setContent { ControlMeTheme { App() } }
     }
@@ -67,6 +81,10 @@ private fun App() {
     val go: (Route) -> Unit = { stack = stack + it }
     val back: () -> Unit = { if (stack.size > 1) stack = stack.dropLast(1) }
     BackHandler(stack.size > 1, back)
+    val wantsSort by MainActivity.sortRequest.collectAsState()
+    LaunchedEffect(wantsSort) {
+        if (wantsSort) { MainActivity.sortRequest.value = false; if (state.newApps.isNotEmpty()) stack = listOf(Route.Today, Route.SortNewApps) }
+    }
     val tabs = listOf(Route.Today, Route.Apps, Route.Plan, Route.Settings)
     val top = stack.last()
 
@@ -95,6 +113,7 @@ private fun App() {
                 is Route.AppPlan -> PlanScreen(r.pkg, go, back)
                 Route.Lockdown -> LockdownScreen(back)
                 is Route.Group -> GroupScreen(r.id, back, avg)
+                Route.SortNewApps -> SortNewAppsScreen(avg, back)
                 Route.Setup -> SetupScreen(protection, onRefresh = { protection = Protection.status(context) }) { stack = listOf(Route.Today) }
             }
         }

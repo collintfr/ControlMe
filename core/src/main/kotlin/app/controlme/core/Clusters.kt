@@ -13,46 +13,78 @@ object Clusters {
 
     private fun limited(min: Int) = AppRules(group = Group.Controlled, dailyLimitMin = min, breatherSec = 10)
 
+    private val essential = AppRules(group = Group.Essential)
+    private val notCounted = AppRules(group = Group.NotCounted)
+
     val SOCIAL = Kind("social", Copy.GROUP_SOCIAL, limited(60), 60)
     val VIDEO = Kind("video", Copy.GROUP_VIDEO, limited(60), 60)
     val GAMES = Kind("games", Copy.GROUP_GAMES, limited(30), 30)
     val NEWS = Kind("news", Copy.GROUP_NEWS, limited(30), 30)
     val SHOPPING = Kind("shopping", Copy.GROUP_SHOPPING, limited(20), 20)
-    val MESSAGES = Kind("messages", Copy.GROUP_MESSAGES, AppRules(group = Group.Essential), null)
-    val MAPS = Kind("maps", Copy.GROUP_MAPS, AppRules(group = Group.Essential), null)
-    val MUSIC = Kind("music", Copy.GROUP_MUSIC, AppRules(group = Group.NotCounted), null)
-    val WORK = Kind("work", Copy.GROUP_WORK, AppRules(), null)
+    val FOOD = Kind("food", Copy.GROUP_FOOD, AppRules(), null)
+    val MESSAGES = Kind("messages", Copy.GROUP_MESSAGES, essential, null)
+    val MAPS = Kind("maps", Copy.GROUP_MAPS, essential, null)
+    val TRANSIT = Kind("transit", Copy.GROUP_TRANSIT, essential, null)
+    val RIDES = Kind("rides", Copy.GROUP_RIDES, essential, null)
+    val MONEY = Kind("money", Copy.GROUP_MONEY, essential, null)
+    val MUSIC = Kind("music", Copy.GROUP_MUSIC, notCounted, null)
+    val PHOTOS = Kind("photos", Copy.GROUP_PHOTOS, notCounted, null)
+    val HEALTH = Kind("health", Copy.GROUP_HEALTH, notCounted, null)
+    val EMAIL = Kind("email", Copy.GROUP_EMAIL, AppRules(), null)
+    val MEETINGS = Kind("meetings", Copy.GROUP_MEETINGS, AppRules(), null)
+    val TASKS = Kind("tasks", Copy.GROUP_TASKS, AppRules(), null)
 
     /** In the order the walkthrough shows them. */
-    val KINDS = listOf(SOCIAL, VIDEO, GAMES, NEWS, SHOPPING, MESSAGES, MAPS, MUSIC, WORK)
+    val KINDS = listOf(
+        SOCIAL, VIDEO, GAMES, NEWS, SHOPPING, FOOD,
+        MESSAGES, MAPS, TRANSIT, RIDES, MONEY,
+        MUSIC, PHOTOS, HEALTH, EMAIL, MEETINGS, TASKS,
+    )
 
-    /** Well-known apps. Many apps don't set a category, so this list comes first. */
-    val KNOWN: Map<String, Kind> = buildMap {
-        fun put(kind: Kind, vararg pkgs: String) = pkgs.forEach { put(it, kind) }
-        put(SOCIAL, "com.instagram.android", "com.facebook.katana", "com.facebook.lite", "com.twitter.android",
+    /** Well-known apps, by group. Many apps don't set a category, so this list comes first. Each app is listed once. */
+    val KNOWN_LISTS: List<Pair<Kind, List<String>>> = listOf(
+        SOCIAL to listOf("com.instagram.android", "com.facebook.katana", "com.facebook.lite", "com.twitter.android",
             "com.zhiliaoapp.musically", "com.ss.android.ugc.trill", "com.snapchat.android", "com.reddit.frontpage",
             "com.pinterest", "com.linkedin.android", "com.tumblr", "com.bereal.ft", "com.instagram.barcelona",
-            "xyz.blueskyweb.app", "org.joinmastodon.android", "com.discord", "com.tinder", "com.bumble.app", "co.hinge.app")
-        put(VIDEO, "com.google.android.youtube", "com.netflix.mediaclient", "com.disney.disneyplus", "com.hulu.plus",
+            "xyz.blueskyweb.app", "org.joinmastodon.android", "com.discord", "com.tinder", "com.bumble.app", "co.hinge.app"),
+        VIDEO to listOf("com.google.android.youtube", "com.netflix.mediaclient", "com.disney.disneyplus", "com.hulu.plus",
             "com.amazon.avod.thirdpartyclient", "tv.twitch.android.app", "com.wbd.stream", "com.hbo.hbonow",
             "com.plexapp.android", "com.crunchyroll.crunchyroid", "com.google.android.apps.youtube.kids",
-            "com.peacocktv.peacockandroid", "com.cbs.app", "com.vimeo.android.videoapp")
-        put(NEWS, "com.google.android.apps.magazines", "flipboard.app", "com.nytimes.android", "com.cnn.mobile.android.phone",
-            "com.medium.reader", "bbc.mobile.news.ww", "com.substack.app", "com.quora.android")
-        put(SHOPPING, "com.amazon.mShop.android.shopping", "com.ebay.mobile", "com.etsy.android", "com.einnovation.temu",
-            "com.contextlogic.wish", "com.zzkko", "com.walmart.android", "com.target.ui", "com.alibaba.aliexpresshd")
-        put(MESSAGES, "com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms",
+            "com.peacocktv.peacockandroid", "com.cbs.app", "com.vimeo.android.videoapp"),
+        NEWS to listOf("com.google.android.apps.magazines", "flipboard.app", "com.nytimes.android", "com.cnn.mobile.android.phone",
+            "com.medium.reader", "bbc.mobile.news.ww", "com.substack.app", "com.quora.android"),
+        SHOPPING to listOf("com.amazon.mShop.android.shopping", "com.ebay.mobile", "com.etsy.android", "com.einnovation.temu",
+            "com.contextlogic.wish", "com.zzkko", "com.walmart.android", "com.target.ui", "com.alibaba.aliexpresshd"),
+        FOOD to listOf("com.dd.doordash", "com.ubercab.eats", "com.grubhub.android", "com.instacart.client",
+            "com.deliveroo.orderapp", "com.global.foodpanda.android", "com.starbucks.mobilecard", "com.mcdonalds.app"),
+        MESSAGES to listOf("com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms",
             "com.whatsapp", "org.telegram.messenger", "org.thoughtcrime.securesms", "com.facebook.orca",
-            "com.google.android.dialer", "com.samsung.android.dialer", "com.android.dialer", "com.google.android.apps.tachyon")
-        put(MAPS, "com.google.android.apps.maps", "com.waze", "com.ubercab", "me.lyft.android",
-            "com.citymapper.app.android", "com.thetransitapp.droid")
-        put(MUSIC, "com.spotify.music", "com.google.android.apps.youtube.music", "com.pandora.android",
+            "com.google.android.dialer", "com.samsung.android.dialer", "com.android.dialer", "com.google.android.apps.tachyon"),
+        MAPS to listOf("com.google.android.apps.maps", "com.waze", "com.here.app.maps", "net.osmand", "app.organicmaps"),
+        TRANSIT to listOf("com.citymapper.app.release", "com.thetransitapp.droid", "com.tranzmate", "de.hafas.android.db",
+            "com.thetrainline", "com.eg.android.AlipayGphone.transit"),
+        RIDES to listOf("com.ubercab", "me.lyft.android", "ee.mtakso.client", "com.grabtaxi.passenger", "com.bird", "com.limebike"),
+        MONEY to listOf("com.paypal.android.p2pmobile", "com.venmo", "com.squareup.cash", "com.chase.sig.android",
+            "com.infonow.bofa", "com.wf.wellsfargomobile", "com.revolut.revolut", "co.uk.getmondo",
+            "com.google.android.apps.walletnfcrel", "com.samsung.android.spay"),
+        MUSIC to listOf("com.spotify.music", "com.google.android.apps.youtube.music", "com.pandora.android",
             "com.soundcloud.android", "com.amazon.mp3", "com.apple.android.music", "au.com.shiftyjelly.pocketcasts",
-            "com.audible.application", "fm.castbox.audiobook.radio.podcast")
-        put(WORK, "com.google.android.gm", "com.microsoft.office.outlook", "com.Slack", "com.microsoft.teams",
-            "com.google.android.apps.docs", "com.google.android.calendar", "notion.id", "com.todoist",
-            "com.google.android.keep", "com.dropbox.android", "us.zoom.videomeetings")
-    }
+            "com.audible.application", "fm.castbox.audiobook.radio.podcast"),
+        PHOTOS to listOf("com.google.android.apps.photos", "com.google.android.GoogleCamera", "com.android.camera",
+            "com.android.camera2", "com.sec.android.app.camera", "com.sec.android.gallery3d", "com.adobe.lrmobile"),
+        HEALTH to listOf("com.strava", "com.fitbit.FitbitMobile", "com.google.android.apps.fitness",
+            "com.sec.android.app.shealth", "com.myfitnesspal.android", "com.nike.plusgps", "com.calm.android",
+            "com.getsomeheadspace.android"),
+        EMAIL to listOf("com.google.android.gm", "com.microsoft.office.outlook", "ch.protonmail.android",
+            "com.yahoo.mobile.client.android.mail", "com.samsung.android.email.provider", "com.fastmail.app"),
+        MEETINGS to listOf("com.Slack", "com.microsoft.teams", "us.zoom.videomeetings", "com.cisco.webex.meetings"),
+        TASKS to listOf("com.google.android.apps.docs", "com.google.android.apps.docs.editors.docs",
+            "com.google.android.apps.docs.editors.sheets", "com.google.android.calendar", "com.samsung.android.calendar",
+            "notion.id", "com.todoist", "com.ticktick.task", "com.google.android.keep", "com.dropbox.android",
+            "com.microsoft.office.word", "com.microsoft.office.excel", "md.obsidian"),
+    )
+
+    val KNOWN: Map<String, Kind> = KNOWN_LISTS.flatMap { (kind, pkgs) -> pkgs.map { it to kind } }.toMap()
 
     private fun fromCategory(c: AppCategory?): Kind? = when (c) {
         AppCategory.Game -> GAMES
@@ -61,8 +93,9 @@ object Clusters {
         AppCategory.Social -> SOCIAL
         AppCategory.News -> NEWS
         AppCategory.Maps -> MAPS
-        AppCategory.Productivity -> WORK
-        AppCategory.Image, AppCategory.Accessibility, null -> null
+        AppCategory.Image -> PHOTOS
+        AppCategory.Productivity -> TASKS
+        AppCategory.Accessibility, null -> null
     }
 
     /** The suggested group for one app, or null to leave it out of every group. */

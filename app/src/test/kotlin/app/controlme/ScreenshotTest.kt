@@ -87,7 +87,7 @@ class ScreenshotTest {
                 "messages" to AppGroup(Copy.GROUP_MESSAGES, setOf("com.google.android.apps.messaging"), AppRules(Group.Essential)),
             ),
         )
-        e.replaceState(State(rules = rules, setupDoneAt = now - Time.HOUR))
+        e.replaceState(State(rules = rules, setupDoneAt = now - Time.HOUR, newApps = listOf("com.android.camera")))
         val evs = mutableListOf<Event>()
         fun use(pkg: String, from: Int, mins: Int) {
             evs += Event.Foreground(pkg, at(from))
@@ -155,7 +155,7 @@ class ScreenshotTest {
     @Test fun wWelcome() = shot("20-setup-welcome", page { app.controlme.ui.setup.WelcomePage() })
     @Test fun wUsage() = shot("21-setup-usage", page { app.controlme.ui.setup.UsagePage(true, 190 * Time.MINUTE) {} })
     @Test fun wGroups() = shot("22-setup-groups", page {
-        app.controlme.ui.setup.GroupsPage(sample, rememberApps(), avg, {}, {}) { _, _ -> }
+        app.controlme.ui.setup.GroupsPage(sample, rememberApps(), avg, onOpen = {}, onAdd = {}) { _, _ -> }
     })
     @Test fun wGroup() = shot("23-group") { GroupScreen("social", {}, avg) }
     @Test fun wTotal() = shot("24-setup-total", page {
@@ -165,6 +165,9 @@ class ScreenshotTest {
     @Test fun wOverrides() = shot("26-setup-overrides", page { app.controlme.ui.setup.OverridesPage(sample.overrides) {} })
     @Test fun wSpeed() = shot("27-setup-speed", page { app.controlme.ui.setup.SpeedPage(60, true, {}, {}) })
     @Test fun wDone() = shot("28-setup-done", page { app.controlme.ui.setup.DonePage(sample) })
+    @Test fun wSort() = shot("30-setup-sort") {
+        app.controlme.ui.setup.SortOneByOne(listOf(YT, "com.reddit.frontpage", "com.android.chrome"), sample, rememberApps(), avg, {}, { _, _ -> }, { _, _ -> })
+    }
     @Test fun groupBlock() = shot("29-group-limit") {
         CoverScreen(CoverRequest.Block("com.reddit.frontpage", BlockReason.GroupLimit, ctx.engine.time() + 5 * Time.HOUR, 2, true), {}, {})
     }
