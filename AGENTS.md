@@ -75,4 +75,4 @@ Every push to `main` runs `.github/workflows/release.yml`. It runs the tests. If
 Config lives in `.releaserc.json`. Don't push release tags by hand.
 
 ## Design
-The SVGs in `docs/mockups/` set the look. Use the theme in `app/src/main/kotlin/app/controlme/ui/theme/`. Use dark first, Material 3, and the accent color `#8EA2FF`. Show real app icons in the app.
+The SVGs in `docs/mockups/` set the look. Use the theme in `app/src/main/kotlin/app/controlme/ui/theme/`. Use dark first and Material 3. On Android 12 and newer, colors come from the phone (Material You), so always use `Palette` and never fixed colors. Older phones use the mockup colors, with the accent `#8EA2FF`. Show real app icons in the app.
