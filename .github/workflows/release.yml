@@ -1,57 +1,55 @@
 name: Release
+# semantic-release reads the commit messages since the last release and picks the next version:
+#   fix: ...                    1.4.2 -> 1.4.3
+#   feat: ...                   1.4.2 -> 1.5.0
+#   feat!: ... or a footer "BREAKING CHANGE: ..."   1.4.2 -> 2.0.0
+#   docs:, test:, ci:, chore:, refactor:, build:, style:   no release
+# AGENTS.md has the rules for commit messages.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
+  issues: write
+  pull-requests: write
+
+# Two merges close together must not get the same version.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
-
-      - name: Read the version from the tag
-        id: ver
-        run: |
-          v="${GITHUB_REF_NAME#v}"
-          if ! [[ "$v" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-            echo "The tag must look like v1.2.3. This tag is $GITHUB_REF_NAME." >&2
-            exit 1
-          fi
-          code=$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3] ))
-          echo "name=$v" >> "$GITHUB_OUTPUT"
-          echo "code=$code" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
 
       - name: Run the tests
         run: ./gradlew :core:test :app:testDebugUnitTest
 
-      - name: Build the signed APK
+      - name: Release
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "Add the KEYSTORE_BASE64 secret first. The README says how." >&2
-            exit 1
-          fi
-          export KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
-          echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
-          ./gradlew :app:assembleRelease -PversionName=${{ steps.ver.outputs.name }} -PversionCode=${{ steps.ver.outputs.code }}
-          mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk "out/controlme-${{ steps.ver.outputs.name }}.apk"
-          cd out && sha256sum "controlme-${{ steps.ver.outputs.name }}.apk" > "controlme-${{ steps.ver.outputs.name }}.apk.sha256"
-
-      - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" out/* --title "ControlMe ${{ steps.ver.outputs.name }}" --generate-notes
+        run: >
+          npx --yes
+          -p semantic-release@26.0.3
+          -p @semantic-release/exec@8.0.1
+          -p @semantic-release/github@13.0.2
+          -p conventional-changelog-conventionalcommits@10.4.3
+          semantic-release

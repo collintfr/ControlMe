@@ -41,5 +41,36 @@ All user-facing strings live in `core/src/main/kotlin/app/controlme/core/Copy.kt
 
 Run commands inside `nix develop`. The flake (`flake.nix`) gives you JDK 21 and the Android SDK, and writes `local.properties`. Add new build tools to the flake, not to your machine. Without Nix, set `sdk.dir` in `local.properties` (this file isn't committed). The cloud environment's setup script installs the SDK at `/opt/android-sdk`.
 
+## Commit messages (required)
+This repo uses Conventional Commits (https://www.conventionalcommits.org). semantic-release reads every commit message on `main` to pick the next version and write the release notes. Every commit **must** start with a type:
+
+| Type | Use it for | Release |
+|---|---|---|
+| `feat:` | Something new you can see or use in the app | 1.4.2 → 1.5.0 |
+| `fix:` | A bug fix in the app | 1.4.2 → 1.4.3 |
+| `perf:` | The app runs faster or uses less battery | 1.4.2 → 1.4.3 |
+| `docs:` | Docs, README, AGENTS.md, mockups | None |
+| `test:` | Tests only | None |
+| `refactor:` | Code changes that don't change what the app does | None |
+| `build:` | Gradle, the Nix flake, dependencies | None |
+| `ci:` | GitHub workflows and release setup | None |
+| `chore:` | Anything else that doesn't change the app | None |
+
+Rules:
+- Use `feat` or `fix` only when the change reaches people who install the app. Those are the only types that make a release.
+- Mark a big change with `!` after the type, like `feat!: replace overrides with credits`. Or add a footer that starts with `BREAKING CHANGE:`. This bumps the first number: 1.4.2 → 2.0.0.
+- After the type, write a plain-language summary under 72 characters. Start with a verb: `fix: stop the breather from showing twice`.
+- You may add a scope: `feat(widgets): show time left`.
+- Split work into commits by type. Don't hide a fix inside a `docs:` commit, because it won't ship.
+- Pull request titles follow the same rules, because a squash merge uses the title as the commit message.
+
+## Releases
+Every push to `main` runs `.github/workflows/release.yml`. It runs the tests. If there are `feat`, `fix`, or `perf` commits since the last release, semantic-release:
+1. Picks the version.
+2. Builds the signed APK with `.github/release/build-apk.sh`.
+3. Tags the commit and publishes the GitHub release.
+
+Config lives in `.releaserc.json`. Don't push release tags by hand.
+
 ## Design
 The SVGs in `docs/mockups/` set the look. Use the theme in `app/src/main/kotlin/app/controlme/ui/theme/`. Use dark first, Material 3, and the accent color `#8EA2FF`. Show real app icons in the app.

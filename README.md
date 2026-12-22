@@ -42,9 +42,18 @@ Without Nix, you need JDK 21 and the Android SDK (platform 35 and build-tools 35
 The app tests also draw each screen to `app/build/screens/`.
 
 ## Make a release
-The Release workflow runs when you push a tag like `v0.1.0`. It runs the tests, builds a signed APK, and publishes a GitHub release with 2 files:
-- `controlme-0.1.0.apk`
-- `controlme-0.1.0.apk.sha256`, which the updater uses to check the download
+Releases happen on their own. When you push to `main`, semantic-release reads the commit messages since the last release and picks the next version:
+
+| Commit starts with | Example | Next version |
+|---|---|---|
+| `fix:` | `fix: stop the breather from showing twice` | 1.4.2 → 1.4.3 |
+| `feat:` | `feat: add app groups` | 1.4.2 → 1.5.0 |
+| `feat!:`, or a `BREAKING CHANGE:` footer | `feat!: replace overrides with credits` | 1.4.2 → 2.0.0 |
+| `docs:`, `test:`, `ci:`, `chore:`, `refactor:`, `build:` | `docs: fix a typo` | No release |
+
+AGENTS.md has the full rules. Each release has 2 files:
+- `controlme-1.2.3.apk`
+- `controlme-1.2.3.apk.sha256`, which the updater uses to check the download
 
 ### Set up signing (once)
 1. Make a signing key. Keep the file and passwords safe. If you lose them, phones can't update to new versions.
@@ -56,13 +65,6 @@ The Release workflow runs when you push a tag like `v0.1.0`. It runs the tests, 
    - `KEYSTORE_PASSWORD`: the keystore password
    - `KEY_ALIAS`: `controlme`, or the alias you chose
    - `KEY_PASSWORD`: the key password
-
-### Publish
-```
-git tag v0.1.0
-git push origin v0.1.0
-```
-Each new tag must have a higher version than the last one. ControlMe never offers an older version.
 
 ## How the code is built
 - `core/` holds every rule. It is plain Kotlin with no Android code, so tests run fast.
