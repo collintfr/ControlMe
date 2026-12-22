@@ -5,6 +5,8 @@
 ControlMe helps you use your phone less. Unlike Android's Digital Wellbeing, it is hard to get around, but it still lets you override a limit when you really need to.
 
 ## What it does
+- **Setup walkthrough:** The first time you open ControlMe, it walks you through each step. It sorts your apps into groups, like Social, Video, and Games, and suggests limits from your last 7 days of use.
+- **App groups:** Give a whole group one set of rules. Each group's limit can be shared by all its apps, or apply to each app. An app's own rules replace its group's rules.
 - **Banned apps:** ControlMe blocks them and asks you to uninstall them.
 - **Controlled apps:** For each app, you choose any of these rules: a daily limit, a wait before opening, allowed times, a limit on opens per day, or an override for every open.
 - **Daily total:** One limit for all the apps that count. You choose which apps don't count.
@@ -13,7 +15,7 @@ ControlMe helps you use your phone less. Unlike Android's Digital Wellbeing, it 
 - **Sleep lockdown:** On a schedule, only essential apps open.
 - **Overrides:** Earn more time by writing a 150-word reason, stopping a slider on a number, or tapping numbers in order. You get a weekly budget.
 - **Step-down plan:** ControlMe lowers your limits a little each week.
-- **Rules you loosen wait 24 hours** to start. Rules you tighten start right away.
+- **Rules you loosen wait** to start. You choose the wait, from 15 minutes to 24 hours. Rules you tighten start right away. For 24 hours after setup, every change starts right away, unless you turn that grace period off.
 - **Widgets** and an **updater** that checks this repo's GitHub Releases.
 
 ## Install it

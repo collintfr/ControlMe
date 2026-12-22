@@ -22,7 +22,7 @@ object Usage {
     /** Whether time in [pkg] adds to your daily total. */
     fun counts(rules: Rules, env: Env, pkg: String): Boolean {
         if (pkg == env.self || pkg in env.alwaysAllowed) return false
-        val r = rules.app(pkg)
+        val r = rules.effective(pkg)
         return when (r.group) {
             Group.NotCounted, Group.Essential -> false
             Group.Controlled -> r.countsTowardTotal
@@ -36,4 +36,10 @@ object Usage {
         state.usage[day].orEmpty().entries.filter { counts(state.rules, env, it.key) }.sumOf { it.value }
 
     fun opens(state: State, day: Int, pkg: String): Int = state.opens[day]?.get(pkg) ?: 0
+
+    /** Time today in [pkg] and the apps that share its limit. */
+    fun poolMs(state: State, day: Int, pkg: String): Long = state.rules.pool(pkg).sumOf { appMs(state, day, it) }
+
+    /** Opens today of [pkg] and the apps that share its limit. */
+    fun poolOpens(state: State, day: Int, pkg: String): Int = state.rules.pool(pkg).sumOf { opens(state, day, it) }
 }

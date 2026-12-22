@@ -1,5 +1,6 @@
 package app.controlme.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -65,6 +66,27 @@ fun WindowDialog(title: String, start: Int, end: Int, onDismiss: () -> Unit, onS
             }
         },
         confirmButton = { TextButton({ onSet(s.hour * 60 + s.minute, e.hour * 60 + e.minute) }) { Text(Copy.SAVE) } },
+        dismissButton = { TextButton(onDismiss) { Text(Copy.CANCEL) } },
+    )
+}
+
+/** Pick one of a few values. */
+@Composable
+fun <T> ChoiceDialog(title: String, choices: List<T>, current: T, label: (T) -> String, onDismiss: () -> Unit, onSet: (T) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                for (c in choices) {
+                    Row(Modifier.fillMaxWidth().clickable { onSet(c) }.padding(vertical = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        RadioButton(c == current, { onSet(c) })
+                        Text(label(c))
+                    }
+                }
+            }
+        },
+        confirmButton = {},
         dismissButton = { TextButton(onDismiss) { Text(Copy.CANCEL) } },
     )
 }

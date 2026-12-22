@@ -19,6 +19,8 @@ import app.controlme.core.Event
 import app.controlme.engine
 import app.controlme.engine.Protection
 import app.controlme.ui.screens.*
+import app.controlme.ui.setup.Walkthrough
+import androidx.compose.foundation.background
 import app.controlme.ui.theme.ControlMeTheme
 import app.controlme.ui.theme.Palette
 
@@ -31,6 +33,7 @@ sealed interface Route {
     data class AppPlan(val pkg: String) : Route
     data object Lockdown : Route
     data object Setup : Route
+    data class Group(val id: String) : Route
 }
 
 /** Sends a rule change. The core decides if it starts now or waits. */
@@ -52,6 +55,14 @@ private fun App() {
         protection = Protection.status(context)
         onPauseOrDispose { }
     }
+    val state = rememberState()
+    if (state.setupDoneAt == null) {
+        Box(Modifier.fillMaxSize().background(Palette.Bg).systemBarsPadding()) {
+            Walkthrough(protection, onRefresh = { protection = Protection.status(context) })
+        }
+        return
+    }
+    val avg = rememberUsageAverages()
     var stack by remember { mutableStateOf(listOf<Route>(if (protection.ready) Route.Today else Route.Setup)) }
     val go: (Route) -> Unit = { stack = stack + it }
     val back: () -> Unit = { if (stack.size > 1) stack = stack.dropLast(1) }
@@ -83,6 +94,7 @@ private fun App() {
                 is Route.AppRules -> AppRulesScreen(r.pkg, go, back)
                 is Route.AppPlan -> PlanScreen(r.pkg, go, back)
                 Route.Lockdown -> LockdownScreen(back)
+                is Route.Group -> GroupScreen(r.id, back, avg)
                 Route.Setup -> SetupScreen(protection, onRefresh = { protection = Protection.status(context) }) { stack = listOf(Route.Today) }
             }
         }

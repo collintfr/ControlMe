@@ -43,7 +43,7 @@ fun PlanScreen(pkg: String?, go: (Route) -> Unit, back: () -> Unit) {
             }
             PendingCards(state.pending.filter { it.edit.key == "appPlan:$pkg" })
             Spacer(Modifier.height(12.dp))
-            InfoNote(Copy.looserWait(state.rules.loosenDelayHours))
+            WaitNote(state)
             Spacer(Modifier.height(24.dp))
             return@Column
         }
@@ -84,7 +84,7 @@ fun PlanScreen(pkg: String?, go: (Route) -> Unit, back: () -> Unit) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        InfoNote(Copy.looserWait(state.rules.loosenDelayHours))
+        WaitNote(state)
         Spacer(Modifier.height(24.dp))
     }
 }

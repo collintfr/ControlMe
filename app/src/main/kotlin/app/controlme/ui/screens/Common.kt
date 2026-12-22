@@ -11,6 +11,7 @@ import app.controlme.catalog
 import app.controlme.core.*
 import app.controlme.engine
 import app.controlme.ui.CardBox
+import app.controlme.ui.InfoNote
 import app.controlme.ui.cover.CoverActivity
 import app.controlme.ui.cover.CoverRequest
 import app.controlme.ui.theme.Palette
@@ -36,6 +37,28 @@ fun ScreenTitle(text: String, sub: String? = null, onBack: (() -> Unit)? = null)
             if (sub != null) Text(sub, color = Palette.Muted, style = MaterialTheme.typography.bodyMedium)
         }
     }
+}
+
+/** Average daily use per app from Android's history. Empty without usage access. */
+@Composable
+fun rememberUsageAverages(): Map<String, Long> {
+    val context = LocalContext.current
+    val avg by produceState(emptyMap<String, Long>()) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.controlme.engine.UsageHistory.averagePerDay(context) }
+    }
+    return avg
+}
+
+/** Says how long looser changes wait, or when the grace period ends. */
+@Composable
+fun WaitNote(state: app.controlme.core.State) {
+    val zone = LocalContext.current.engine.env.zone
+    val now = rememberNow()
+    val graceEnds = app.controlme.core.Core.graceEndsAt(state, now)
+    InfoNote(
+        if (graceEnds != null) Copy.graceNote(graceEnds, zone, state.rules.loosenDelayMin)
+        else Copy.looserWait(state.rules.loosenDelayMin),
+    )
 }
 
 /** Waiting changes, with Cancel and "Start now with an override". */

@@ -10,10 +10,11 @@ object Limits {
         return StepDown.limitOn(plan, day, state.plans[TOTAL_KEY]?.skipped.orEmpty())
     }
 
-    /** The app's own daily limit. Only Controlled apps have one. */
+    /** The app's daily limit, from its own rules or its group's. Only Controlled apps have one. Step-down plans only apply to an app's own rules. */
     fun appMin(state: State, day: Int, pkg: String): Int? {
-        val r = state.rules.app(pkg)
+        val r = state.rules.effective(pkg)
         if (r.group != Group.Controlled) return null
+        if (state.rules.app(pkg).group != Group.Controlled) return r.dailyLimitMin
         val plan = state.rules.appPlans[pkg] ?: return r.dailyLimitMin
         return StepDown.limitOn(plan, day, state.plans[appKey(pkg)]?.skipped.orEmpty())
     }

@@ -40,7 +40,7 @@ class GateProps : FunSpec({
     test("during lockdown, only essential apps open unless you ended it early") {
         checkAll(Gens.rules, Gens.usage, Gens.pkg, time, Arb.boolean()) { r, u, p, at, open ->
             val s = State(rules = r, usage = u)
-            if (Lockdowns.current(r.lockdown, at, env.zone) != null && r.app(p).group != Group.Essential) {
+            if (Lockdowns.current(r.lockdown, at, env.zone) != null && r.effective(p).group != Group.Essential) {
                 Gate.check(env, s, p, at, open).shouldBeInstanceOf<Verdict.Block>()
             }
         }

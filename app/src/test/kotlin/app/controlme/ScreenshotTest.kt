@@ -81,8 +81,13 @@ class ScreenshotTest {
             ),
             totalPlan = StepDownPlan(185, day - 15, StepAmount.Percent(10), 90, Time.dow(day + 1), 3),
             lockdown = Lockdown(enabled = true, window = TimeWindow(22 * 60, 6 * 60)),
+            groups = mapOf(
+                "social" to AppGroup(Copy.GROUP_SOCIAL, setOf("com.reddit.frontpage", "com.instagram.android", "com.android.chrome"),
+                    AppRules(Group.Controlled, dailyLimitMin = 60, breatherSec = 10)),
+                "messages" to AppGroup(Copy.GROUP_MESSAGES, setOf("com.google.android.apps.messaging"), AppRules(Group.Essential)),
+            ),
         )
-        e.replaceState(State(rules = rules))
+        e.replaceState(State(rules = rules, setupDoneAt = now - Time.HOUR))
         val evs = mutableListOf<Event>()
         fun use(pkg: String, from: Int, mins: Int) {
             evs += Event.Foreground(pkg, at(from))
@@ -137,6 +142,32 @@ class ScreenshotTest {
         CoverScreen(CoverRequest.Block("com.zhiliaoapp.musically", BlockReason.Banned, null, 2, false), {}, {})
     }
     @Test fun setup() = shot("15-setup") { SetupScreen(ready.copy(accessibility = false, admin = false), {}, {}) }
+
+    // Setup walkthrough. Each page gets sample data, so these don't depend on the phone.
+    private val avg = mapOf(
+        YT to 70 * Time.MINUTE, "com.reddit.frontpage" to 45 * Time.MINUTE, "com.instagram.android" to 30 * Time.MINUTE,
+        "com.android.chrome" to 25 * Time.MINUTE, "com.google.android.apps.messaging" to 20 * Time.MINUTE,
+    )
+    private val sample get() = ctx.engine.state.value.rules
+    private fun page(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) =
+        @Composable { androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 16.dp)) { content() } }
+
+    @Test fun wWelcome() = shot("20-setup-welcome", page { app.controlme.ui.setup.WelcomePage() })
+    @Test fun wUsage() = shot("21-setup-usage", page { app.controlme.ui.setup.UsagePage(true, 190 * Time.MINUTE) {} })
+    @Test fun wGroups() = shot("22-setup-groups", page {
+        app.controlme.ui.setup.GroupsPage(sample, rememberApps(), avg, {}, {}) { _, _ -> }
+    })
+    @Test fun wGroup() = shot("23-group") { GroupScreen("social", {}, avg) }
+    @Test fun wTotal() = shot("24-setup-total", page {
+        app.controlme.ui.setup.TotalPage(sample.copy(totalPlan = null, dailyTotalMin = 120), 190) { _, _ -> }
+    })
+    @Test fun wLockdown() = shot("25-setup-lockdown", page { app.controlme.ui.setup.LockdownPage(sample) {} })
+    @Test fun wOverrides() = shot("26-setup-overrides", page { app.controlme.ui.setup.OverridesPage(sample.overrides) {} })
+    @Test fun wSpeed() = shot("27-setup-speed", page { app.controlme.ui.setup.SpeedPage(60, true, {}, {}) })
+    @Test fun wDone() = shot("28-setup-done", page { app.controlme.ui.setup.DonePage(sample) })
+    @Test fun groupBlock() = shot("29-group-limit") {
+        CoverScreen(CoverRequest.Block("com.reddit.frontpage", BlockReason.GroupLimit, ctx.engine.time() + 5 * Time.HOUR, 2, true), {}, {})
+    }
 
     /** The launcher icon, then the themed (monochrome) icon in 2 launcher tints. */
     @Test fun icons() {

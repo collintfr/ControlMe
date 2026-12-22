@@ -34,6 +34,29 @@ data class AppRules(
     val countsTowardTotal: Boolean = true,
 )
 
+/** How a group's daily limit and opens per day work. */
+@Serializable
+enum class GroupMode {
+    /** All the group's apps share one limit. */
+    Shared,
+    /** Each app in the group gets the full limit. */
+    EachApp,
+}
+
+/**
+ * A set of apps that follow the same rules, like "Social" or "Games". An app is in at most one group.
+ * An app with rules of its own (any group but [Group.Normal]) ignores its group's rules. In a shared
+ * group, its time still counts toward the shared limit unless it is Essential or Not counted.
+ */
+@Serializable
+data class AppGroup(
+    val name: String,
+    val apps: Set<String> = emptySet(),
+    /** Same fields as an app's own rules. [AppRules.group] says how the group's apps are treated. */
+    val rules: AppRules = AppRules(),
+    val mode: GroupMode = GroupMode.Shared,
+)
+
 @Serializable
 data class Lockdown(
     val enabled: Boolean = false,
@@ -79,10 +102,12 @@ data class OverrideSettings(
     val reasonWords: Int = 150,
 )
 
-/** Everything you can set. Loosening any of it waits [loosenDelayHours]. */
+/** Everything you can set. Loosening any of it waits [loosenDelayMin], except right after setup. */
 @Serializable
 data class Rules(
     val apps: Map<String, AppRules> = emptyMap(),
+    /** Group id -> group. */
+    val groups: Map<String, AppGroup> = emptyMap(),
     val dailyTotalMin: Int? = null,
     val totalPlan: StepDownPlan? = null,
     val appPlans: Map<String, StepDownPlan> = emptyMap(),
@@ -90,10 +115,35 @@ data class Rules(
     val overrides: OverrideSettings = OverrideSettings(),
     /** Break reminder for every app that counts, unless the app sets its own. */
     val breakReminderMin: Int? = null,
-    val loosenDelayHours: Int = 24,
+    val loosenDelayMin: Int = 24 * 60,
+    /** Changes start right away for 24 hours after you finish setup. */
+    val grace: Boolean = true,
     val guardSettings: Boolean = true,
 ) {
+    /** The app's own rules. */
     fun app(pkg: String): AppRules = apps[pkg] ?: AppRules()
+
+    fun groupOf(pkg: String): Pair<String, AppGroup>? = groups.entries.firstOrNull { pkg in it.value.apps }?.toPair()
+
+    /** True when the app has no rules of its own and is in a group, so the group's rules apply. */
+    fun followsGroup(pkg: String): Boolean = app(pkg).group == Group.Normal && groupOf(pkg) != null
+
+    /** The rules that apply to the app: its own, or else its group's. */
+    fun effective(pkg: String): AppRules {
+        val own = app(pkg)
+        if (own.group != Group.Normal) return own
+        return groupOf(pkg)?.second?.rules ?: own
+    }
+
+    /**
+     * Apps whose time and opens count against the same limit as [pkg].
+     * In a shared group, every app's time counts, even an app with its own rules, unless you made it Essential or Not counted.
+     */
+    fun pool(pkg: String): Set<String> {
+        val (_, g) = groupOf(pkg) ?: return setOf(pkg)
+        if (!followsGroup(pkg) || g.mode != GroupMode.Shared || g.rules.group != Group.Controlled) return setOf(pkg)
+        return g.apps.filterTo(mutableSetOf()) { app(it).group != Group.Essential && app(it).group != Group.NotCounted }
+    }
 }
 
 /** One change to [Rules]. Each edit has a [key]; a new edit replaces a waiting edit with the same key. */
@@ -122,8 +172,15 @@ sealed interface Edit {
     @Serializable @SerialName("breakReminder")
     data class SetBreakReminder(val minutes: Int?) : Edit { override val key get() = "breakReminder" }
 
+    /** Adds or changes a group, or removes it when [group] is null. Apps in [group] leave any other group. */
+    @Serializable @SerialName("group")
+    data class SetGroup(val id: String, val group: AppGroup?) : Edit { override val key get() = "group:$id" }
+
     @Serializable @SerialName("delay")
-    data class SetLoosenDelay(val hours: Int) : Edit { override val key get() = "delay" }
+    data class SetLoosenDelay(val minutes: Int = 24 * 60) : Edit { override val key get() = "delay" }
+
+    @Serializable @SerialName("grace")
+    data class SetGrace(val on: Boolean) : Edit { override val key get() = "grace" }
 
     @Serializable @SerialName("guard")
     data class SetGuard(val on: Boolean) : Edit { override val key get() = "guard" }
@@ -188,6 +245,8 @@ data class State(
     val lastSeen: Long? = null,
     val gaps: List<Gap> = emptyList(),
     val plans: Map<String, PlanRecord> = emptyMap(),
+    /** When you finished the setup walkthrough. Until then, every change starts right away. */
+    val setupDoneAt: Long? = null,
 )
 
 /** Facts about the phone that the shell supplies. Not saved. */

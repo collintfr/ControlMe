@@ -3,7 +3,7 @@ package app.controlme.core
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class BlockReason { Banned, Lockdown, OutsideAllowedTimes, OpensUsedUp, NeedsOverride, AppLimit, DailyTotal }
+enum class BlockReason { Banned, Lockdown, OutsideAllowedTimes, OpensUsedUp, NeedsOverride, AppLimit, DailyTotal, GroupLimit }
 
 sealed interface Verdict {
     data object Allow : Verdict
@@ -22,7 +22,7 @@ object Gate {
      */
     fun check(env: Env, state: State, pkg: String, at: Long, newOpen: Boolean): Verdict {
         if (pkg == env.self || pkg in env.alwaysAllowed) return Verdict.Allow
-        val r = state.rules.app(pkg)
+        val r = state.rules.effective(pkg)
         if (r.group == Group.Essential) return Verdict.Allow
         if (r.group == Group.Banned) return Verdict.Block(BlockReason.Banned)
         if (Lockdowns.current(state.rules.lockdown, at, env.zone) != null &&
@@ -37,13 +37,15 @@ object Gate {
                 return Verdict.Block(BlockReason.OutsideAllowedTimes)
             }
             val maxOpens = r.maxOpensPerDay
-            if (newOpen && maxOpens != null && Usage.opens(state, day, pkg) >= maxOpens) {
+            if (newOpen && maxOpens != null && Usage.poolOpens(state, day, pkg) >= maxOpens) {
                 return Verdict.Block(BlockReason.OpensUsedUp)
             }
             if (newOpen && r.overrideEveryOpen) return Verdict.Block(BlockReason.NeedsOverride)
         }
         Limits.appMin(state, day, pkg)?.let { lim ->
-            if (Usage.appMs(state, day, pkg) >= lim * Time.MINUTE) return Verdict.Block(BlockReason.AppLimit)
+            if (Usage.poolMs(state, day, pkg) >= lim * Time.MINUTE) {
+                return Verdict.Block(if (state.rules.pool(pkg).size > 1) BlockReason.GroupLimit else BlockReason.AppLimit)
+            }
         }
         if (Usage.counts(state.rules, env, pkg)) {
             Limits.totalMin(state, day)?.let { lim ->
@@ -65,12 +67,12 @@ object Gate {
             BlockReason.Banned -> null
             BlockReason.Lockdown -> Lockdowns.current(state.rules.lockdown, at, zone)?.endsAt
             BlockReason.OutsideAllowedTimes -> {
-                val windows = state.rules.app(pkg).allowedTimes
+                val windows = state.rules.effective(pkg).allowedTimes
                 val today = Time.day(at, zone)
                 (today..today + 1).flatMap { d -> windows.map { Time.at(d, it.start, zone) } }.filter { it > at }.minOrNull()
             }
             BlockReason.NeedsOverride -> null
-            BlockReason.OpensUsedUp, BlockReason.AppLimit, BlockReason.DailyTotal -> tomorrow
+            BlockReason.OpensUsedUp, BlockReason.AppLimit, BlockReason.DailyTotal, BlockReason.GroupLimit -> tomorrow
         }
     }
 }

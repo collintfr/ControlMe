@@ -115,7 +115,7 @@ private fun BlockScreen(r: CoverRequest.Block, onClose: () -> Unit, earn: (Overr
         Spacer(Modifier.height(24.dp))
         AppIcon(r.pkg, 64.dp)
         Spacer(Modifier.height(24.dp))
-        Text(Copy.blockTitle(r.reason, name, limit), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        Text(Copy.blockTitle(r.reason, name, limit, state.rules.groupOf(r.pkg)?.second?.name), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
         Text(Copy.blockBody(r.reason, r.opensAgainAt, engine.env.zone), color = Palette.Muted, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp, bottom = 24.dp))
         BigButton(Copy.close(name), onClick = onClose)
         if (r.reason == BlockReason.Banned) {
@@ -142,7 +142,7 @@ private fun GuardScreen(r: CoverRequest.Guard, onBack: () -> Unit, earn: (Overri
         Spacer(Modifier.height(16.dp))
         Text(Copy.GUARD_TITLE, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
         Text(Copy.GUARD_BODY, color = Palette.Muted, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 16.dp))
-        Text(Copy.looserWait(state.rules.loosenDelayHours), color = Palette.Muted, textAlign = TextAlign.Center)
+        Text(Copy.looserWait(state.rules.loosenDelayMin), color = Palette.Muted, textAlign = TextAlign.Center)
         Spacer(Modifier.height(32.dp))
         BigButton(Copy.GO_BACK, onClick = onBack)
         Spacer(Modifier.height(12.dp))
