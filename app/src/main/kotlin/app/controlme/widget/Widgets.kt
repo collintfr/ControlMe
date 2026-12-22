@@ -8,11 +8,14 @@ import android.graphics.RectF
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.*
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.*
+import androidx.glance.appwidget.lazy.LazyColumn
+import androidx.glance.appwidget.lazy.items
 import androidx.glance.action.actionStartActivity
 import androidx.glance.layout.*
 import androidx.glance.text.FontWeight
@@ -21,6 +24,7 @@ import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import app.controlme.catalog
+import app.controlme.core.AppUse
 import app.controlme.core.Copy
 import app.controlme.core.Summary
 import app.controlme.core.Today
@@ -64,7 +68,26 @@ private val bg = ColorProvider(Color(0xEE14171D))
 private fun text(c: Color, size: Int, bold: Boolean = false) =
     TextStyle(color = ColorProvider(c), fontSize = size.sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, textAlign = TextAlign.Center)
 
+private val open get() = actionStartActivity<MainActivity>()
+
+/** The ring with your time inside. Below 76dp there's only room for the time. */
+@Composable
+private fun RingWithTime(t: Today, size: Dp) {
+    val px = (size.value * 3).toInt().coerceIn(96, 480)
+    Box(GlanceModifier.size(size), contentAlignment = Alignment.Center) {
+        Image(ImageProvider(Widgets.ring(t.share, if (t.share >= 1f) Palette.Warn else Palette.Accent, px)), null, GlanceModifier.size(size))
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            val time = Copy.duration(t.leftMs ?: t.usedMs)
+            Text(time, style = text(Palette.Text, if (size < 60.dp) 10 else if (size < 76.dp) 12 else 16, true), maxLines = 1)
+            if (size >= 76.dp) Text(if (t.leftMs != null) Copy.WIDGET_LEFT else Copy.WIDGET_TODAY, style = text(Palette.Muted, 10))
+        }
+    }
+}
+
+/** A ring with your time left. It starts at 1 x 1, and grows when you resize it. */
 class SmallWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val t = Widgets.today(context)
         val zone = context.engine.env.zone
@@ -73,79 +96,79 @@ class SmallWidget : GlanceAppWidget() {
 
     @Composable
     private fun Small(t: Today, zone: java.time.ZoneId) {
+        val room = minOf(LocalSize.current.width, LocalSize.current.height)
+        val big = room >= 100.dp
         Box(
-            GlanceModifier.fillMaxSize().background(bg).cornerRadius(28.dp).padding(12.dp).clickable(actionStartActivity<MainActivity>()),
+            GlanceModifier.fillMaxSize().background(bg).cornerRadius(if (big) 28.dp else 20.dp).clickable(open),
             contentAlignment = Alignment.Center,
         ) {
             val lock = t.lockdownNow
             if (lock != null) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("☾", style = text(Palette.Accent, 34))
-                    Text(Copy.LOCKDOWN, style = text(Palette.Text, 15, true))
-                    Text(Copy.endsAt(lock.endsAt, zone), style = text(Palette.Muted, 12))
+                    Text("☾", style = text(Palette.Accent, if (big) 34 else 20))
+                    if (big) Text(Copy.LOCKDOWN, style = text(Palette.Text, 15, true))
+                    Text(if (big) Copy.endsAt(lock.endsAt, zone) else Copy.clock(lock.endsAt, zone), style = text(Palette.Muted, if (big) 12 else 10), maxLines = 1)
                 }
-            } else {
-                Image(ImageProvider(Widgets.ring(t.share, if (t.share >= 1f) Palette.Warn else Palette.Accent)), null, GlanceModifier.size(96.dp))
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(t.leftMs?.let { Copy.duration(it) } ?: Copy.duration(t.usedMs), style = text(Palette.Text, 18, true))
-                    Text(if (t.leftMs != null) Copy.WIDGET_LEFT else Copy.WIDGET_TODAY, style = text(Palette.Muted, 11))
-                }
-            }
+            } else RingWithTime(t, minOf(room - 8.dp, 140.dp))
         }
     }
 }
 
+/** Your ring and a list of today's apps that scrolls. It starts 1 row tall, and shows more apps when you make it taller. */
 class MediumWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val t = Widgets.today(context)
         val zone = context.engine.env.zone
-        val labels = t.apps.take(3).associate { it.pkg to context.catalog.label(it.pkg) }
-        provideContent { Medium(t, labels, zone) }
+        val apps = t.apps.take(MAX_APPS)
+        val labels = apps.associate { it.pkg to context.catalog.label(it.pkg) }
+        provideContent { Medium(t, apps, labels, zone) }
     }
 
     @Composable
-    private fun Medium(t: Today, labels: Map<String, String>, zone: java.time.ZoneId) {
+    private fun Medium(t: Today, apps: List<AppUse>, labels: Map<String, String>, zone: java.time.ZoneId) {
+        val height = LocalSize.current.height
         Row(
-            GlanceModifier.fillMaxSize().background(bg).cornerRadius(28.dp).padding(14.dp).clickable(actionStartActivity<MainActivity>()),
+            GlanceModifier.fillMaxSize().background(bg).cornerRadius(if (height >= 100.dp) 28.dp else 20.dp)
+                .padding(horizontal = 10.dp, vertical = 6.dp).clickable(open),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(GlanceModifier.size(90.dp), contentAlignment = Alignment.Center) {
-                Image(ImageProvider(Widgets.ring(t.share, if (t.share >= 1f) Palette.Warn else Palette.Accent)), null, GlanceModifier.size(90.dp))
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(t.leftMs?.let { Copy.duration(it) } ?: Copy.duration(t.usedMs), style = text(Palette.Text, 16, true))
-                    Text(if (t.leftMs != null) Copy.WIDGET_LEFT else Copy.WIDGET_TODAY, style = text(Palette.Muted, 10))
-                }
-            }
-            Spacer(GlanceModifier.width(14.dp))
-            Column(GlanceModifier.defaultWeight()) {
-                for (a in t.apps.take(3)) {
-                    Row(GlanceModifier.fillMaxWidth()) {
-                        Text(labels[a.pkg] ?: a.pkg, style = TextStyle(color = ColorProvider(Palette.Text), fontSize = 13.sp), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
-                        Text(Copy.duration(a.usedMs), style = TextStyle(color = ColorProvider(Palette.Muted), fontSize = 12.sp))
-                    }
-                    val lim = a.limitMin
-                    if (lim != null && lim > 0) {
-                        LinearProgressIndicator(
-                            (a.usedMs.toFloat() / (lim * 60_000f)).coerceIn(0f, 1f),
-                            GlanceModifier.fillMaxWidth().height(4.dp),
-                            color = ColorProvider(Palette.Accent), backgroundColor = ColorProvider(Palette.Surface2),
-                        )
-                    }
-                    Spacer(GlanceModifier.height(6.dp))
-                }
+            RingWithTime(t, minOf(height - 12.dp, 96.dp))
+            Spacer(GlanceModifier.width(10.dp))
+            LazyColumn(GlanceModifier.defaultWeight().fillMaxHeight()) {
                 val lock = t.lockdownNow
                 val next = t.lockdownNext
-                Text(
-                    when {
-                        lock != null -> Copy.widgetLockdownUntil(lock.endsAt, zone)
-                        next != null -> Copy.lockdownAt(next.startsAt, zone)
-                        else -> ""
-                    },
-                    style = TextStyle(color = ColorProvider(Palette.Dim), fontSize = 11.sp),
-                )
+                if (lock != null) item { Note(Copy.widgetLockdownUntil(lock.endsAt, zone), Palette.Accent) }
+                if (apps.isEmpty()) item { Note(Copy.NO_APP_TIME_YET_TODAY, Palette.Muted) }
+                items(apps) { AppLine(it, labels[it.pkg] ?: it.pkg) }
+                if (lock == null && next != null) item { Note(Copy.lockdownAt(next.startsAt, zone), Palette.Muted) }
             }
         }
     }
+
+    @Composable
+    private fun Note(s: String, color: Color) =
+        Text(s, GlanceModifier.fillMaxWidth().padding(vertical = 3.dp).clickable(open), TextStyle(color = ColorProvider(color), fontSize = 11.sp), maxLines = 1)
+
+    @Composable
+    private fun AppLine(a: AppUse, label: String) {
+        // The space at the end keeps the scroll bar off the times.
+        Column(GlanceModifier.fillMaxWidth().padding(top = 2.dp, bottom = 2.dp, end = 8.dp).clickable(open)) {
+            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(label, style = TextStyle(color = ColorProvider(Palette.Text), fontSize = 13.sp), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
+                Text(Copy.duration(a.usedMs), style = TextStyle(color = ColorProvider(Palette.Muted), fontSize = 12.sp), maxLines = 1)
+            }
+            val lim = a.limitMin
+            if (lim != null && lim > 0) LinearProgressIndicator(
+                (a.usedMs.toFloat() / (lim * 60_000f)).coerceIn(0f, 1f),
+                GlanceModifier.fillMaxWidth().height(3.dp),
+                color = ColorProvider(Palette.Accent), backgroundColor = ColorProvider(Palette.Surface2),
+            )
+        }
+    }
+
+    private companion object { const val MAX_APPS = 20 }
 }
 
 class SmallWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = SmallWidget() }
