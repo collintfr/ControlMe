@@ -27,6 +27,7 @@ fun SettingsScreen(protection: Protection.Status, go: (Route) -> Unit) {
     val o = r.overrides
     val now = rememberNow()
     var pick by remember { mutableStateOf<SPick?>(null) }
+    var resetting by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val update by Updater.status.collectAsState()
 
@@ -117,7 +118,23 @@ fun SettingsScreen(protection: Protection.Status, go: (Route) -> Unit) {
             }
         }
         WaitNote(state)
+
+        SectionLabel(Copy.START_OVER)
+        CardBox {
+            Row2(Copy.RESET_TITLE, Copy.RESET_SUB, onClick = { resetting = true }) { Text("›", color = Palette.Dim) }
+        }
         Spacer(Modifier.height(24.dp))
+    }
+
+    if (resetting) {
+        val now = Core.changesStartNow(state, rememberNow())
+        AlertDialog(
+            onDismissRequest = { resetting = false },
+            title = { Text(Copy.RESET_CONFIRM_TITLE) },
+            text = { Text(if (now) Copy.RESET_NOW_BODY else Copy.resetWaitBody(r.loosenDelayMin)) },
+            confirmButton = { TextButton({ context.edit(Edit.ResetAll); resetting = false }) { Text(Copy.RESET, color = Palette.Bad) } },
+            dismissButton = { TextButton({ resetting = false }) { Text(Copy.CANCEL) } },
+        )
     }
 
     val close = { pick = null }

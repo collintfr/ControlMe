@@ -119,6 +119,7 @@ object Gens {
         Arb.boolean().map { Edit.SetGrace(it) },
         Arb.bind(groupId, group.orNull(0.2)) { id, g -> Edit.SetGroup(id, g) },
         Arb.boolean().map { Edit.SetGuard(it) },
+        Arb.constant(Edit.ResetAll),
     )
 
     /** Usage for a few days around the base day. */
@@ -138,7 +139,9 @@ object Gens {
         Arb.constant { t: Long -> Event.Tick(t) },
         Arb.constant { t: Long -> Event.Tick(t) },
         Arb.constant { t: Long -> Event.ScreenOff(t) },
-        pkg.map { p -> { t: Long -> Event.PackageAdded(p, t) } },
+        Arb.bind(pkg, Arb.boolean()) { p, l -> { t: Long -> Event.PackageAdded(p, t, l) } },
+        pkg.map { p -> { t: Long -> Event.PackageRemoved(p, t) } },
+        Arb.list(pkg, 0..3).map { ps -> { t: Long -> Event.NewAppsSorted(ps.toSet(), t) } },
         pkg.map { p -> { t: Long -> Event.BreatherDone(p, t) } },
         Arb.bind(target, Arb.int(1..120)) { tg, m -> { t: Long -> Event.OverrideEarned(tg, m, t) } },
         edit.map { e -> { t: Long -> Event.EditRules(e, t) } },

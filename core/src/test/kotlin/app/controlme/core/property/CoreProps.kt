@@ -137,4 +137,6 @@ private fun Event.shift(by: Long): Event = when (this) {
     is Event.CancelPending -> copy(at = at + by)
     is Event.ServiceStarted -> copy(at = at + by)
     is Event.SetupFinished -> copy(at = at + by)
+    is Event.PackageRemoved -> copy(at = at + by)
+    is Event.NewAppsSorted -> copy(at = at + by)
 }

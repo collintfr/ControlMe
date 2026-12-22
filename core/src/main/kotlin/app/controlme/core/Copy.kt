@@ -162,6 +162,7 @@ object Copy {
         is Edit.SetLoosenDelay -> "Wait for looser rules: ${minutes(e.minutes.toLong())}"
         is Edit.SetGrace -> if (e.on) "Turn on the grace period" else "Turn off the grace period"
         is Edit.SetGroup -> e.group?.let { "${it.name}: new rules" } ?: "Remove a group"
+        is Edit.ResetAll -> "Reset ControlMe and start setup again"
         is Edit.SetGuard -> if (e.on) "Guard ControlMe in Settings" else "Stop guarding ControlMe in Settings"
     }
 
@@ -380,9 +381,17 @@ object Copy {
     const val GROUP_NEWS = "News and reading"
     const val GROUP_SHOPPING = "Shopping"
     const val GROUP_MESSAGES = "Messages and calls"
-    const val GROUP_MAPS = "Maps and rides"
+    const val GROUP_MAPS = "Maps"
+    const val GROUP_TRANSIT = "Transit"
+    const val GROUP_RIDES = "Rides and scooters"
+    const val GROUP_FOOD = "Food and delivery"
+    const val GROUP_MONEY = "Money and banking"
+    const val GROUP_PHOTOS = "Photos and camera"
+    const val GROUP_HEALTH = "Health and fitness"
+    const val GROUP_EMAIL = "Email"
+    const val GROUP_MEETINGS = "Work chat and meetings"
+    const val GROUP_TASKS = "Calendar, notes, and docs"
     const val GROUP_MUSIC = "Music and podcasts"
-    const val GROUP_WORK = "Work and tools"
 
     // App groups
     fun graceNote(endsAt: Long, zone: ZoneId, delayMin: Int) =
@@ -496,4 +505,41 @@ object Copy {
     const val GRACE_PERIOD = "Grace period"
     fun graceUntil(at: Long, zone: ZoneId) = "On until ${dayFmtShort(at, zone)} at ${clock(at, zone)}"
     const val GRACE_OVER = "Over"
+
+    // Add apps to a group
+    const val SEARCH = "Search"
+    const val SHOW_APPS_IN_OTHER_GROUPS = "Show apps in other groups"
+    const val NO_APPS_TO_ADD = "Every app is in a group. Tick the box above to see them."
+    const val NO_MATCHES = "No apps match your search."
+    fun movesFrom(name: String) = "Moves out of $name"
+    fun willMove(n: Int) = if (n == 1) "1 app will move out of its current group." else "$n apps will move out of their current groups."
+
+    // Start over
+    const val RESET = "Reset"
+    const val RESET_TITLE = "Reset and start setup again"
+    const val RESET_SUB = "Clears all your rules and groups, then opens setup."
+    const val RESET_CONFIRM_TITLE = "Reset ControlMe?"
+    const val RESET_NOW_BODY = "ControlMe clears all your rules and groups right away, then opens setup. Today's use still counts."
+    fun resetWaitBody(delayMin: Int) =
+        "Resetting makes your rules looser, so it waits ${minutes(delayMin.toLong())}. Then ControlMe clears all your rules and groups and opens setup. You can cancel it, or start it now with an override. Today's use still counts."
+
+    // Sort one by one
+    const val SORT_TITLE = "Sort one by one"
+    const val SORT_HELP = "See each app on its own and pick its group, or make a new one. The apps you use most come first."
+    fun sortAll(n: Int) = "All $n apps"
+    fun sortLoose(n: Int) = "$n not in a group"
+    fun sortProgress(n: Int, of: Int) = "App $n of $of"
+    const val PUT_IT_IN = "Put it in"
+    const val NO_GROUP = "No group"
+    const val KEEP = "Keep"
+    const val SORT_STOP = "Stop"
+
+    // New apps
+    const val NEW_APP_TITLE = "New app to sort"
+    fun newAppBody(app: String) = "You installed $app. Tap to put it in a group."
+    fun newAppsBody(n: Int) = "You installed $n new apps. Tap to put them in groups."
+    fun newAppsCard(n: Int) = if (n == 1) "1 new app to sort" else "$n new apps to sort"
+    const val NEW_APPS_HELP = "New apps have no rules until you put them in a group."
+    const val SORT_NOW = "Sort now"
+    const val NOT_NOW = "Not now"
 }

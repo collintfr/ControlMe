@@ -6,6 +6,8 @@ ControlMe helps you use your phone less. Unlike Android's Digital Wellbeing, it 
 
 ## What it does
 - **Setup walkthrough:** The first time you open ControlMe, it walks you through each step. It sorts your apps into groups, like Social, Video, and Games, and suggests limits from your last 7 days of use.
+- **Sort one by one:** In setup, or whenever you install a new app, ControlMe shows each app on its own so you can pick its group or make a new one.
+- **Start over:** Settings can reset everything and open setup again. Like any looser change, it waits unless you're in the grace period.
 - **App groups:** Give a whole group one set of rules. Each group's limit can be shared by all its apps, or apply to each app. An app's own rules replace its group's rules.
 - **Banned apps:** ControlMe blocks them and asks you to uninstall them.
 - **Controlled apps:** For each app, you choose any of these rules: a daily limit, a wait before opening, allowed times, a limit on opens per day, or an override for every open.

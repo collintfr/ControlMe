@@ -30,11 +30,17 @@ Instagram has a break reminder every 20 minutes. After 20 minutes you get a nudg
 You have version 0.1.0, and version 0.1.1 is on GitHub. ControlMe offers the update. If the repo is private or GitHub can't be reached, ControlMe says "Can't check for updates right now. Try again later." and keeps working.
 
 ## 10. First setup
-You install ControlMe at 9:00 AM on Monday. The walkthrough sorts Instagram and Reddit into Social, Messages into "Messages and calls," and Maps into "Maps and rides." Messages and Maps are essential. You choose a 1-hour wait for looser changes. Everything you set during the walkthrough starts right away. At 8:00 PM you raise Social's limit to 1h 30m. It starts right away, because the 24-hour grace period is still on. At 9:30 AM on Tuesday the grace period is over. You raise Social's limit to 2h, and the change waits until 10:30 AM.
+You install ControlMe at 9:00 AM on Monday. The walkthrough sorts Instagram and Reddit into Social, Messages into "Messages and calls," and Maps into "Maps." Messages and Maps are essential. You choose a 1-hour wait for looser changes. Everything you set during the walkthrough starts right away. At 8:00 PM you raise Social's limit to 1h 30m. It starts right away, because the 24-hour grace period is still on. At 9:30 AM on Tuesday the grace period is over. You raise Social's limit to 2h, and the change waits until 10:30 AM.
 
 ## 11. Shared Social limit
 Instagram and Reddit are in Social, which has a shared 1-hour limit. You use Instagram for 40 minutes, then Reddit. After 20 minutes on Reddit, ControlMe blocks it and says "You've used your 1h on Social." Instagram is blocked too. Chrome still opens.
 
 ## 12. Each app gets its own limit
 2 games are in Games, set to 30 minutes for each app. After 30 minutes, ControlMe blocks the first game. The second game still opens and has its own 30 minutes.
+
+## 13. Start over
+You finish setup at 9:00 AM on Monday, with a 1-hour wait for looser changes. At noon you tap "Reset and start setup again." It happens right away, because the grace period is still on, and setup opens again. You set up again. On Tuesday at 1:00 PM you use Instagram for 20 minutes, then tap reset again. Now the grace period is over, so the reset waits until 2:20 PM. Then your rules are gone and setup opens. Today's 20 minutes still count, so a reset can't give you fresh time.
+
+## 14. New app
+Games has a 30-minute limit. On Friday at 7:00 PM you install a new game. ControlMe sends a notification: "You installed it. Tap to put it in a group." The Today screen shows "1 new app to sort." You tap Sort now and put the game in Games. It starts right away, because a group with a limit is stricter. The game leaves the list and has the 30-minute limit.
 

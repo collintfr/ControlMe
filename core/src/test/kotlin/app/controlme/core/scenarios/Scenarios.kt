@@ -5,6 +5,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 
 /** The user stories from docs/scenarios.md. Keep the two in sync. */
@@ -242,6 +243,53 @@ class Scenarios : FunSpec({
         open(GAME_A); use(30)
         expectBlocked(GAME_A, BlockReason.AppLimit)
         open(GAME_B); expectOpen(GAME_B); use(29); blocks.shouldBeEmpty()
+    }
+
+    story("13. Start over: a reset is instant during the grace period, and waits like any looser change after it") {
+        freshInstall()
+        at("Mon 09:00")
+        edit(Edit.SetGroup("social", AppGroup("Social", setOf(INSTAGRAM), AppRules(Group.Controlled, dailyLimitMin = 30))))
+        edit(Edit.SetLoosenDelay(60))
+        finishSetup()
+
+        // Still in the grace period: the reset starts right away, and setup opens again.
+        at("Mon 12:00")
+        edit(Edit.ResetAll)
+        state.setupDoneAt shouldBe null
+        state.rules shouldBe Rules()
+
+        // Set up again, then use Instagram for 20 minutes the next day.
+        edit(Edit.SetGroup("social", AppGroup("Social", setOf(INSTAGRAM), AppRules(Group.Controlled, dailyLimitMin = 30))))
+        edit(Edit.SetLoosenDelay(60))
+        finishSetup()
+        at("Tue 13:00")
+        open(INSTAGRAM); use(20); home()
+
+        // After the grace period, the reset waits 1h.
+        edit(Edit.ResetAll)
+        state.setupDoneAt shouldNotBe null
+        Copy.clock(state.pending.single().effectiveAt, zone) shouldBe "2:20 PM"
+
+        // When it starts, your rules are gone and setup opens, but today's 20 minutes stay counted.
+        wait(61); home()
+        state.setupDoneAt shouldBe null
+        state.rules shouldBe Rules()
+        today().usedMs shouldBe 20 * Time.MINUTE
+    }
+
+    story("14. New app: ControlMe offers to sort an app you install after setup") {
+        rules(Rules(groups = mapOf("games" to AppGroup("Games", setOf(GAME_A), AppRules(Group.Controlled, dailyLimitMin = 30)))))
+        finishSetup()
+        at("Fri 19:00")
+        installed(GAME_B)
+        state.newApps shouldBe listOf(GAME_B)
+        effects.filterIsInstance<Effect.NewApp>().single().pkg shouldBe GAME_B
+
+        // You put it in Games. That's stricter, so it starts right away, and the app leaves the list.
+        val games = state.rules.groups.getValue("games")
+        edit(Edit.SetGroup("games", games.copy(apps = games.apps + GAME_B)))
+        state.newApps shouldBe emptyList()
+        state.rules.effective(GAME_B).dailyLimitMin shouldBe 30
     }
 })
 

@@ -89,7 +89,7 @@ fun GroupScreen(id: String, back: () -> Unit, avg: Map<String, Long> = emptyMap(
     }
 
     if (renaming) RenameDialog(g.name, { renaming = false }) { set(g.copy(name = it)); renaming = false }
-    if (adding) AddAppsDialog(apps.filter { it.pkg !in g.apps }, state.rules, { adding = false }) {
+    if (adding) AddAppsDialog(apps, state.rules, id, { adding = false }) {
         set(g.copy(apps = g.apps + it)); adding = false
     }
     if (deleting) AlertDialog(
@@ -113,38 +113,61 @@ private fun ModeRow(title: String, help: String, selected: Boolean, onClick: () 
 }
 
 @Composable
-fun RenameDialog(name: String, onDismiss: () -> Unit, onSet: (String) -> Unit) {
+fun RenameDialog(name: String, onDismiss: () -> Unit, title: String = Copy.RENAME, onSet: (String) -> Unit) {
     var text by remember { mutableStateOf(name) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(Copy.RENAME) },
+        title = { Text(title) },
         text = { OutlinedTextField(text, { text = it }, label = { Text(Copy.GROUP_NAME) }, singleLine = true) },
         confirmButton = { TextButton({ onSet(text.trim()) }, enabled = text.isNotBlank()) { Text(Copy.SAVE) } },
         dismissButton = { TextButton(onDismiss) { Text(Copy.CANCEL) } },
     )
 }
 
-/** Picks apps to add to a group. Each row says which group the app is in now, since adding moves it. */
+/**
+ * Picks apps to add to group [groupId]. It lists apps in no group. Tick the box to also list apps in other groups;
+ * picking one moves it, and the dialog says so.
+ */
 @Composable
-fun AddAppsDialog(choices: List<AppInfo>, rules: Rules, onDismiss: () -> Unit, onAdd: (Set<String>) -> Unit) {
+fun AddAppsDialog(apps: List<AppInfo>, rules: Rules, groupId: String, onDismiss: () -> Unit, onAdd: (Set<String>) -> Unit) {
     var chosen by remember { mutableStateOf(setOf<String>()) }
+    var query by remember { mutableStateOf("") }
+    var others by remember { mutableStateOf(false) }
+    val byPkg = apps.associateBy { it.pkg }
+    val shown = rules.addChoices(apps.map { it.pkg }, groupId, others).mapNotNull { byPkg[it] }
+        .filter { query.isBlank() || it.label.contains(query.trim(), ignoreCase = true) }
+    val moving = chosen.count { rules.groupOf(it)?.first.let { g -> g != null && g != groupId } }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(Copy.ADD_APPS.removePrefix("+ ")) },
         text = {
-            LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                items(choices, key = { it.pkg }) { a ->
-                    val on = a.pkg in chosen
-                    Row(Modifier.fillMaxWidth().clickable { chosen = if (on) chosen - a.pkg else chosen + a.pkg }.padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(on, { chosen = if (on) chosen - a.pkg else chosen + a.pkg })
-                        AppIcon(a.pkg, 28.dp)
-                        Column(Modifier.padding(start = 8.dp)) {
-                            Text(a.label)
-                            rules.groupOf(a.pkg)?.let { Text(Copy.nowIn(it.second.name), color = Palette.Muted, style = MaterialTheme.typography.bodySmall) }
+            Column {
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text(Copy.SEARCH) }, singleLine = true)
+                Row(Modifier.fillMaxWidth().clickable { others = !others }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(others, { others = it })
+                    Text(Copy.SHOW_APPS_IN_OTHER_GROUPS, style = MaterialTheme.typography.bodyMedium)
+                }
+                if (shown.isEmpty()) {
+                    Text(if (query.isBlank()) Copy.NO_APPS_TO_ADD else Copy.NO_MATCHES, color = Palette.Muted,
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 12.dp))
+                }
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(shown, key = { it.pkg }) { a ->
+                        val on = a.pkg in chosen
+                        val from = rules.groupOf(a.pkg)?.second?.name
+                        Row(Modifier.fillMaxWidth().clickable { chosen = if (on) chosen - a.pkg else chosen + a.pkg }.padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(on, { chosen = if (on) chosen - a.pkg else chosen + a.pkg })
+                            AppIcon(a.pkg, 28.dp)
+                            Column(Modifier.padding(start = 8.dp)) {
+                                Text(a.label)
+                                if (from != null) Text(Copy.movesFrom(from), color = Palette.Warn, style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                 }
+                if (moving > 0) Text(Copy.willMove(moving), color = Palette.Warn, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 8.dp))
             }
         },
         confirmButton = { TextButton({ onAdd(chosen) }, enabled = chosen.isNotEmpty()) { Text(Copy.ADD) } },

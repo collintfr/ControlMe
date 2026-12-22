@@ -33,6 +33,21 @@ fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit) {
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item { ScreenTitle(Copy.TODAY, Copy.date(Time.day(now, zone))) }
+        if (state.newApps.isNotEmpty()) item {
+            CardBox(Modifier.padding(vertical = 8.dp)) {
+                Column(Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        state.newApps.take(4).forEach { AppIcon(it, 28.dp); Spacer(Modifier.width(6.dp)) }
+                        Text(Copy.newAppsCard(state.newApps.size), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 4.dp))
+                    }
+                    Text(Copy.NEW_APPS_HELP, color = Palette.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button({ go(Route.SortNewApps) }) { Text(Copy.SORT_NOW) }
+                        TextButton({ engine.send { Event.NewAppsSorted(state.newApps.toSet(), it) } }) { Text(Copy.NOT_NOW) }
+                    }
+                }
+            }
+        }
         if (!protection.accessibility) item {
             CardBox(Modifier.padding(vertical = 8.dp), color = Palette.WarnBg, onClick = { go(Route.Setup) }) {
                 Text(Copy.PROTECTION_OFF, color = Palette.Warn, modifier = Modifier.padding(16.dp))

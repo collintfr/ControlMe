@@ -54,8 +54,13 @@ class GuardService : AccessibilityService() {
             val pkg = i.data?.schemeSpecificPart ?: return
             catalog.forget(pkg)
             engine.refreshEnv()
-            if (i.action == Intent.ACTION_PACKAGE_ADDED && !i.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
-                engine.send { Event.PackageAdded(pkg, it) }
+            if (i.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return
+            when (i.action) {
+                Intent.ACTION_PACKAGE_ADDED -> {
+                    val launchable = packageManager.getLaunchIntentForPackage(pkg) != null
+                    engine.send { Event.PackageAdded(pkg, it, launchable) }
+                }
+                Intent.ACTION_PACKAGE_REMOVED -> engine.send { Event.PackageRemoved(pkg, it) }
             }
         }
     }
