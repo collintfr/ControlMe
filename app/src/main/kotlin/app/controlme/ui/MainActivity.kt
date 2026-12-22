@@ -12,7 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.controlme.core.Edit
 import app.controlme.core.Event
@@ -61,6 +61,24 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private val tabLooks = listOf(
+    Copy.TODAY to NavIcons.Today, Copy.APPS to NavIcons.Apps, Copy.PLAN to NavIcons.Plan, Copy.SETTINGS to NavIcons.Settings,
+)
+
+@Composable
+fun BottomMenu(selected: Int, onPick: (Int) -> Unit) {
+    NavigationBar(containerColor = Palette.Surface) {
+        tabLooks.forEachIndexed { i, (label, icon) ->
+            NavigationBarItem(
+                selected = selected == i,
+                onClick = { onPick(i) },
+                icon = { Icon(icon, contentDescription = null) },
+                label = { Text(label) },
+            )
+        }
+    }
+}
+
 @Composable
 private fun App() {
     val context = LocalContext.current
@@ -87,27 +105,20 @@ private fun App() {
     }
     val tabs = listOf(Route.Today, Route.Apps, Route.Plan, Route.Settings)
     val top = stack.last()
+    // Keeps each tab's place (scroll and chosen view) while you open a screen on top of it.
+    val saved = rememberSaveableStateHolder()
 
     Scaffold(
         containerColor = Palette.Bg,
         bottomBar = {
-            if (top in tabs) NavigationBar(containerColor = Palette.Surface) {
-                for ((r, label) in tabs.zip(listOf(Copy.TODAY, Copy.APPS, Copy.PLAN, Copy.SETTINGS))) {
-                    NavigationBarItem(
-                        selected = top == r,
-                        onClick = { stack = listOf(r) },
-                        icon = { Text(label.take(1), fontWeight = FontWeight.Bold) },
-                        label = { Text(label) },
-                    )
-                }
-            }
+            if (top in tabs) BottomMenu(tabs.indexOf(top)) { stack = listOf(tabs[it]) }
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (val r = top) {
-                Route.Today -> TodayScreen(protection, go)
-                Route.Apps -> AppsScreen(go)
-                Route.Plan -> PlanScreen(null, go, back)
+                Route.Today -> saved.SaveableStateProvider("today") { TodayScreen(protection, go) }
+                Route.Apps -> saved.SaveableStateProvider("apps") { AppsScreen(go) }
+                Route.Plan -> saved.SaveableStateProvider("plan") { PlanScreen(null, go, back) }
                 Route.Settings -> SettingsScreen(protection, go)
                 is Route.AppRules -> AppRulesScreen(r.pkg, go, back)
                 is Route.AppPlan -> PlanScreen(r.pkg, go, back)
