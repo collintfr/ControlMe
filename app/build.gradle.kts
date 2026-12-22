@@ -49,6 +49,8 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.systemProperty("robolectric.graphicsMode", "NATIVE")
+            // The screen pictures are a test output, so the build cache keeps them too.
+            it.outputs.dir(layout.buildDirectory.dir("screens"))
             // Robolectric downloads Android jars while tests run. Use Google's copy of Maven Central.
             it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2/")
         }

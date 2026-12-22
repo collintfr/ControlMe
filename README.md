@@ -24,11 +24,16 @@ ControlMe checks for updates once a day. It can only see releases when this repo
 Updates only install over a release build. A debug build from CI has a different signature, so uninstall it before you install a release.
 
 ## Build it yourself
-You need JDK 21 and the Android SDK (platform 35 and build-tools 35.0.0).
+The easy way is Nix. The flake gives you JDK 21 and the Android SDK, so you don't install anything else.
 
-1. Point Gradle at the SDK. Create `local.properties` with one line: `sdk.dir=/path/to/android-sdk`.
-2. Run the tests: `./gradlew :core:test :app:testDebugUnitTest`
-3. Build a debug APK: `./gradlew :app:assembleDebug`. You'll find it at `app/build/outputs/apk/debug/app-debug.apk`.
+1. Install Nix with flakes turned on.
+2. Run `nix develop` in this folder. The first run downloads the SDK, which takes a few minutes.
+3. Run the tests: `./gradlew :core:test :app:testDebugUnitTest`
+4. Build a debug APK: `./gradlew :app:assembleDebug`. You'll find it at `app/build/outputs/apk/debug/app-debug.apk`.
+
+`nix develop` writes `local.properties` for you, so Gradle can find the SDK.
+
+Without Nix, you need JDK 21 and the Android SDK (platform 35 and build-tools 35.0.0). Create `local.properties` with one line: `sdk.dir=/path/to/android-sdk`.
 
 The app tests also draw each screen to `app/build/screens/`.
 

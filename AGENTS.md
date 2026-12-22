@@ -39,7 +39,7 @@ All user-facing strings live in `core/src/main/kotlin/app/controlme/core/Copy.kt
 - Mockups: `python3 tools/mockups/gen.py docs/mockups`
 - Screen pictures: `./gradlew :app:testDebugUnitTest` also draws each screen to `app/build/screens/`. Compare them with `docs/mockups/` after UI changes.
 
-The Android SDK must be installed. Set `sdk.dir` in `local.properties` (this file isn't committed). The cloud environment's setup script installs it at `/opt/android-sdk`.
+Run commands inside `nix develop`. The flake (`flake.nix`) gives you JDK 21 and the Android SDK, and writes `local.properties`. Add new build tools to the flake, not to your machine. Without Nix, set `sdk.dir` in `local.properties` (this file isn't committed). The cloud environment's setup script installs the SDK at `/opt/android-sdk`.
 
 ## Design
 The SVGs in `docs/mockups/` set the look. Use the theme in `app/src/main/kotlin/app/controlme/ui/theme/`. Use dark first, Material 3, and the accent color `#8EA2FF`. Show real app icons in the app.
