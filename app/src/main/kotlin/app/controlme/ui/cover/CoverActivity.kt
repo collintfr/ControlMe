@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.controlme.ui.theme.ControlMeTheme
+import app.controlme.ui.theme.Palette
 
 /** Shows the breather, block screens, the Settings guard, and override challenges, on top of everything. */
 class CoverActivity : ComponentActivity() {
@@ -18,6 +19,7 @@ class CoverActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Palette.load(this)
         enableEdgeToEdge()
         request = read(intent)
         setContent {

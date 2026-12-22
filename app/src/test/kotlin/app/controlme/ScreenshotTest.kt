@@ -25,6 +25,8 @@ import app.controlme.ui.cover.CoverRequest
 import app.controlme.ui.cover.CoverScreen
 import app.controlme.ui.screens.*
 import app.controlme.ui.theme.ControlMeTheme
+import androidx.compose.ui.graphics.Color
+import app.controlme.ui.theme.Colors
 import app.controlme.ui.theme.Palette
 import org.junit.Before
 import org.junit.Rule
@@ -57,6 +59,8 @@ class ScreenshotTest {
     private val YT = "com.google.android.youtube"
 
     @Before fun seed() {
+        // Draw with the mockup colors, so the pictures match docs/mockups.
+        Palette.use(Colors.Mockups)
         val pm = shadowOf(ctx.packageManager)
         for ((pkg, label) in apps) {
             val ai = ApplicationInfo().apply { packageName = pkg; nonLocalizedLabel = label; flags = 0 }
@@ -160,6 +164,39 @@ class ScreenshotTest {
     /** A tall phone's single row: the card stays as short as the ring. */
     @Test fun widgetWideTallRow() = widget("46-widget-wide-tall-row", 330, 120, medium = true)
     @Test fun widgetWideTall() = widget("42-widget-wide-tall", 330, 170, medium = true)
+    @Test fun widgetTwoByTwo() = widget("47-widget-2x2", 165, 185, medium = true)
+    @Test fun widgetTwoByOne() = widget("48-widget-2x1", 165, 90, medium = true)
+
+    /** Pictures with a black and green system theme. */
+    private fun green() = Palette.use(Colors.from(androidx.compose.material3.darkColorScheme(
+        surfaceContainerLowest = Color(0xFF0A0F0A), surfaceContainerLow = Color(0xFF181D18), surfaceContainerHigh = Color(0xFF262B26),
+        outlineVariant = Color(0xFF414941), outline = Color(0xFF8B9389), onSurface = Color(0xFFDFE4DC), onSurfaceVariant = Color(0xFFC1C9BE),
+        primary = Color(0xFF8DD88E), primaryContainer = Color(0xFF07521E), onPrimary = Color(0xFF003912),
+    )))
+    @Test fun greenToday() { green(); useToday(); shot("60-green-today") { TodayScreen(ready, {}) } }
+    @Test fun greenGroups() { green(); shot("61-green-groups") { AppsScreen({}, avg) } }
+    @Test fun greenCover() { green(); shot("62-green-block") {
+        CoverScreen(CoverRequest.Block("com.reddit.frontpage", BlockReason.GroupLimit, ctx.engine.time() + 5 * Time.HOUR, 2, true), {}, {})
+    } }
+    @Test fun greenWidget() { green(); widget("63-green-widget", 165, 185, medium = true) }
+
+    /** ControlMe picks up the phone's own colors. */
+    @Test fun systemColors() {
+        Palette.load(ctx)
+        org.junit.Assert.assertEquals(androidx.compose.material3.dynamicDarkColorScheme(ctx).primary, Palette.Accent)
+        org.junit.Assert.assertNotEquals(Colors.Mockups.accent, Palette.Accent)
+    }
+
+    /** Checks that the themed icon and the notice icon draw something. */
+    @Test fun themedIcon() {
+        val icon = ctx.getDrawable(R.mipmap.ic_launcher) as android.graphics.drawable.AdaptiveIconDrawable
+        val mono = icon.monochrome!!.apply { setTint(0xFF00FF00.toInt()); setBounds(0, 0, 108, 108) }
+        val notice = androidx.core.content.ContextCompat.getDrawable(ctx, R.drawable.ic_notification)!!.apply { setTint(0xFF00FF00.toInt()); setBounds(108, 0, 216, 108) }
+        val bmp = Bitmap.createBitmap(216, 108, Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(bmp).let { mono.draw(it); notice.draw(it) }
+        org.junit.Assert.assertEquals(0xFF00FF00.toInt(), bmp.getPixel(54 + 19, 54 - 18))
+        File(out, "17-themed-icons.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
     @Test fun widgetTiny() = widget("43-widget-small", 70, 70, medium = false)
     @Test fun widgetTinyLocked() = widget("44-widget-small-lockdown", 70, 70, medium = false, locked = true)
     @Test fun widgetSmallBig() = widget("45-widget-small-2x2", 150, 150, medium = false)

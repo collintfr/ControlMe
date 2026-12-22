@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Themed icon (Android 13+). The launcher tints this one color, using only its opacity. -->
+<!-- Themed icon (Android 13+). The launcher tints it, using only its opacity. It has filled shapes only, because some launchers skip outlines. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#00000000" android:strokeColor="#59FFFFFF" android:strokeWidth="7"
-        android:pathData="M54,30a24,24 0,1 1,0 48a24,24 0,1 1,0 -48" />
-    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="7"
-        android:strokeLineCap="round"
-        android:pathData="M54,30a24,24 0,0 1,22.8 31.4" />
+    <path android:fillColor="#FFFFFFFF" android:fillAlpha="0.4"
+        android:pathData="M54,24a30,30 0,1 1,0 60a30,30 0,1 1,0 -60zM54,32a22,22 0,1 0,0 44a22,22 0,1 0,0 -44z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M54,24A30,30 0,0 1,83.54 59.21A4,4 0,0 1,75.67 57.82A22,22 0,0 0,54 32A4,4 0,0 1,54 24z" />
 </vector>

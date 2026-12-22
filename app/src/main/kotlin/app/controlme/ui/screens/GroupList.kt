@@ -24,10 +24,10 @@ import app.controlme.ui.theme.Palette
 
 /** One color for each kind of rule, used wherever groups or apps are listed. */
 fun groupColor(g: Group): Color = when (g) {
-    Group.Controlled -> Palette.Accent
+    Group.Controlled -> Palette.Controlled
     Group.Banned -> Palette.Bad
-    Group.NotCounted -> Palette.Info
-    Group.Essential -> Palette.Ok
+    Group.NotCounted -> Palette.NotCounted
+    Group.Essential -> Palette.Essential
     Group.Normal -> Palette.Muted
 }
 

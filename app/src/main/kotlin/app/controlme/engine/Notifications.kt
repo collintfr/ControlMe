@@ -1,6 +1,8 @@
 package app.controlme.engine
 
 import app.controlme.core.Copy
+import app.controlme.ui.theme.Palette
+import androidx.compose.ui.graphics.toArgb
 
 import android.Manifest
 import android.app.NotificationChannel
@@ -46,7 +48,8 @@ object Notifications {
     fun show(context: Context, id: Int, channel: String, title: String, text: String, tap: PendingIntent? = null) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val n = NotificationCompat.Builder(context, channel)
-            .setSmallIcon(R.drawable.ic_launcher_fg)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(Palette.Accent.toArgb())
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
