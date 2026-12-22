@@ -59,6 +59,7 @@ android {
 
 dependencies {
     implementation(project(":core"))
+    implementation(project(":libscrolless"))
     implementation(libs.core.ktx)
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
