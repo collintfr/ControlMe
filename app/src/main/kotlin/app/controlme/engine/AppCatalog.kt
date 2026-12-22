@@ -3,11 +3,16 @@ package app.controlme.engine
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.net.Uri
+import android.provider.AlarmClock
+import android.provider.CalendarContract
+import android.provider.MediaStore
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.telecom.TelecomManager
 import android.view.inputmethod.InputMethodManager
 import app.controlme.core.AppCategory
+import app.controlme.core.AppSignal
 import app.controlme.core.Env
 import app.controlme.core.InstalledApp
 import app.controlme.core.GuardPatterns
@@ -32,10 +37,61 @@ class AppCatalog(private val context: Context) {
     }
 
     /** Launchable apps with the category their developer chose, for group suggestions. */
-    fun installedApps(): List<InstalledApp> = launchable().map { a ->
-        val cat = runCatching { pm.getApplicationInfo(a.pkg, 0).category }.getOrDefault(ApplicationInfo.CATEGORY_UNDEFINED)
-        InstalledApp(a.pkg, a.label, category(cat))
+    fun installedApps(): List<InstalledApp> {
+        val handlers = signalHandlers()
+        return launchable().map { a ->
+            val info = runCatching { pm.getApplicationInfo(a.pkg, 0) }.getOrNull()
+            val signals = handlers.filterValues { a.pkg in it }.keys.toMutableSet()
+            if (info != null) {
+                if (info.flags and ApplicationInfo.FLAG_SYSTEM != 0) signals += AppSignal.SystemApp
+                if (usesGameEngine(info)) signals += AppSignal.GameEngine
+            }
+            if (readsHealthData(a.pkg)) signals += AppSignal.HealthData
+            InstalledApp(a.pkg, a.label, category(info?.category ?: ApplicationInfo.CATEGORY_UNDEFINED), signals)
+        }
     }
+
+    /** For each clue, the apps that can do it. Each question asks Android once, for every app at the same time. */
+    private fun signalHandlers(): Map<AppSignal, Set<String>> {
+        fun acts(i: Intent) = runCatching { pm.queryIntentActivities(i, PackageManager.MATCH_ALL).map { it.activityInfo.packageName }.toSet() }
+            .getOrDefault(emptySet())
+        fun svcs(i: Intent) = runCatching { pm.queryIntentServices(i, PackageManager.MATCH_ALL).map { it.serviceInfo.packageName }.toSet() }
+            .getOrDefault(emptySet())
+        val content = Uri.parse("content://media/external/file/1")
+        return mapOf(
+            AppSignal.PlaysMedia to svcs(Intent("android.media.browse.MediaBrowserService")),
+            AppSignal.CarNavigation to svcs(Intent("androidx.car.app.CarAppService").addCategory("androidx.car.app.category.NAVIGATION")),
+            AppSignal.Calls to acts(Intent(Intent.ACTION_DIAL, Uri.parse("tel:5550100"))) + svcs(Intent("android.telecom.InCallService")),
+            AppSignal.Texts to acts(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:5550100"))),
+            AppSignal.TapToPay to svcs(Intent("android.nfc.cardemulation.action.HOST_APDU_SERVICE")),
+            AppSignal.OpensMapLinks to acts(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=library"))),
+            AppSignal.OpensEmailLinks to acts(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:someone@example.com"))),
+            AppSignal.TakesPhotos to acts(Intent(MediaStore.ACTION_IMAGE_CAPTURE)),
+            AppSignal.OpensPhotos to acts(Intent(Intent.ACTION_VIEW).setDataAndType(content, "image/*")),
+            AppSignal.OpensVideos to acts(Intent(Intent.ACTION_VIEW).setDataAndType(content, "video/*")),
+            // Only browsers open a link to any website. Other apps only open links to their own sites.
+            AppSignal.Browser to acts(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/")).addCategory(Intent.CATEGORY_BROWSABLE)),
+            AppSignal.Alarm to acts(Intent(AlarmClock.ACTION_SET_ALARM)),
+            AppSignal.Calendar to acts(Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI)),
+        )
+    }
+
+    private fun readsHealthData(pkg: String): Boolean = runCatching {
+        pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty()
+            .any { it.startsWith("android.permission.health.") }
+    }.getOrDefault(false)
+
+    /** True if the app's files include a game engine, like Unity, Unreal, Godot, or Cocos. */
+    private fun usesGameEngine(info: ApplicationInfo): Boolean = runCatching {
+        val apks = listOfNotNull(info.sourceDir) + info.splitSourceDirs.orEmpty()
+        apks.any { path ->
+            java.util.zip.ZipFile(path).use { zip ->
+                zip.entries().asSequence().any { e -> GAME_ENGINE_FILES.any { e.name.endsWith(it) } }
+            }
+        }
+    }.getOrDefault(false)
+
+
 
     private fun category(c: Int): AppCategory? = when (c) {
         ApplicationInfo.CATEGORY_GAME -> AppCategory.Game
@@ -74,6 +130,10 @@ class AppCatalog(private val context: Context) {
     fun env(): Env = Env(ZoneId.systemDefault(), context.packageName, alwaysAllowed())
 
     companion object {
+        val GAME_ENGINE_FILES = listOf(
+            "/libunity.so", "/libil2cpp.so", "/libUE4.so", "/libUnreal.so", "/libgodot_android.so",
+            "/libcocos2dcpp.so", "/libcocos2djs.so", "/libcocos.so", "/libgdx.so", "/libGameCore.so",
+        )
         val SYSTEM = listOf(
             "android", "com.android.systemui", "com.android.phone", "com.android.server.telecom",
             "com.android.emergency", "com.google.android.apps.safetyhub", "com.android.incallui",

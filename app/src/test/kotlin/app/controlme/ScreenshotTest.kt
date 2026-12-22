@@ -168,6 +168,11 @@ class ScreenshotTest {
     @Test fun wSort() = shot("30-setup-sort") {
         app.controlme.ui.setup.SortOneByOne(listOf(YT, "com.reddit.frontpage", "com.android.chrome"), sample, rememberApps(), avg, {}, { _, _ -> }, { _, _ -> })
     }
+    @Test fun wPicker() = shot("31-group-picker") {
+        androidx.compose.foundation.layout.Column(Modifier.padding(top = 24.dp).background(Palette.Surface)) {
+            app.controlme.ui.setup.GroupPicker(YT, "YouTube", 70 * Time.MINUTE, sample, {}, {})
+        }
+    }
     @Test fun groupBlock() = shot("29-group-limit") {
         CoverScreen(CoverRequest.Block("com.reddit.frontpage", BlockReason.GroupLimit, ctx.engine.time() + 5 * Time.HOUR, 2, true), {}, {})
     }

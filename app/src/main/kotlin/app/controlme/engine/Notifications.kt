@@ -56,6 +56,8 @@ object Notifications {
         NotificationManagerCompat.from(context).notify(id, n)
     }
 
+    fun cancel(context: Context, id: Int) = NotificationManagerCompat.from(context).cancel(id)
+
     /** Opens ControlMe on the screen that sorts new apps. */
     fun sortNewAppsIntent(context: Context): PendingIntent = PendingIntent.getActivity(
         context, 1,
@@ -76,4 +78,5 @@ object Notifications {
     const val ID_UPDATE = 13
     const val ID_OVERRIDES = 14
     const val ID_NEW_APPS = 15
+    const val ID_BLOCKED = 16
 }

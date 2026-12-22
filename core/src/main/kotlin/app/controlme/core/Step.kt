@@ -62,6 +62,8 @@ sealed interface Effect {
     data class BreakReminder(val pkg: String, val minutes: Int) : Effect
     data class LockdownSoon(val startsAt: Long) : Effect
     data class LockdownStarted(val endsAt: Long) : Effect
+    /** Remove any lockdown notice that's showing, because it may name old times. */
+    data object ClearLockdownNotice : Effect
     data class AskUninstall(val pkg: String) : Effect
     /** A new app to sort into a group. [waiting] is how many new apps are waiting, this one included. */
     data class NewApp(val pkg: String, val waiting: Int) : Effect
@@ -121,7 +123,17 @@ object Core {
         var s = state
         if (event is Event.ServiceStarted) s = restart(s, at)
         s = housekeeping(env, s, at)
-        val d = handle(env, s, event)
+        var d = handle(env, s, event)
+        // When your lockdown times change, or setup ends, an old lockdown notice may be wrong.
+        // Clear it, and let ControlMe remind you again for the new times.
+        val lockdownChanged = state.rules.lockdown != d.state.rules.lockdown
+        val setupEnded = state.setupDoneAt == null && d.state.setupDoneAt != null
+        if (lockdownChanged || setupEnded) {
+            d = Decision(
+                d.state.copy(remindedLockdownFor = null, announcedLockdownFor = null),
+                listOf(Effect.ClearLockdownNotice) + d.effects,
+            )
+        }
         return d.copy(state = d.state.copy(lastSeen = maxOf(at, d.state.lastSeen ?: at)))
     }
 

@@ -163,7 +163,9 @@ class ClusterProps : FunSpec({
     val known = Clusters.KNOWN.keys.toList()
     val app: Arb<InstalledApp> = arbitrary {
         val pkg = Arb.choice(Arb.element(known), Arb.string(3..12, Codepoint.az()).map { "com.$it" }, Arb.element("com.x.games.y", "game.z")).bind()
-        InstalledApp(pkg, pkg, Arb.enum<AppCategory>().orNull(0.5).bind())
+        val words = Clusters.WORDS.values.flatten().toList()
+        val label = Arb.list(Arb.choice(Arb.element(words), Arb.string(3..8, Codepoint.az())), 1..3).bind().joinToString(" ")
+        InstalledApp(pkg, label, Arb.enum<AppCategory>().orNull(0.5).bind(), Arb.set(Arb.enum<AppSignal>(), 0..3).bind())
     }
 
     test("every app lands in at most one suggested group, and each group has apps") {
@@ -178,6 +180,32 @@ class ClusterProps : FunSpec({
         checkAll(cfg, Arb.list(app, 0..30)) { apps ->
             val groups = Clusters.suggest(apps)
             for (a in apps.distinctBy { it.pkg }) groups.entries.firstOrNull { a.pkg in it.value.apps }?.key shouldBe Clusters.kindOf(a)?.id
+        }
+    }
+
+    test("a guess has enough points and beats every other group, or there is no guess") {
+        checkAll(cfg, app) { a ->
+            val k = Clusters.kindOf(a)
+            if (a.pkg in Clusters.KNOWN) return@checkAll
+            val sc = Clusters.scores(a)
+            if (k == null) {
+                val top = sc.values.sortedDescending()
+                (top.isEmpty() || top[0] < Clusters.MIN_SCORE || (top.size > 1 && top[0] == top[1])) shouldBe true
+            } else {
+                sc.getValue(k) shouldBeGreaterThanOrEqual Clusters.MIN_SCORE
+                sc.filterKeys { it != k }.values.all { it < sc.getValue(k) } shouldBe true
+            }
+        }
+    }
+
+    test("more clues for the guessed group never change the guess") {
+        checkAll(cfg, app, Arb.enum<AppSignal>()) { a, sig ->
+            val k = Clusters.kindOf(a) ?: return@checkAll
+            if (a.pkg in Clusters.KNOWN) return@checkAll
+            val more = a.copy(signals = a.signals + sig)
+            if (Clusters.scores(more).filterKeys { it != k } == Clusters.scores(a).filterKeys { it != k }) {
+                Clusters.kindOf(more) shouldBe k
+            }
         }
     }
 

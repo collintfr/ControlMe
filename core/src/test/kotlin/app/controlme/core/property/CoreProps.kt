@@ -7,6 +7,7 @@ import io.kotest.matchers.longs.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.shouldBe
 import io.kotest.property.Arb
 import io.kotest.property.PropTestConfig
+import io.kotest.property.arbitrary.boolean
 import io.kotest.property.arbitrary.int
 import io.kotest.property.arbitrary.long
 import io.kotest.property.checkAll
@@ -121,6 +122,19 @@ class CoreProps : FunSpec({
             val p = s.pending.singleOrNull() ?: return@checkAll
             val c = Core.step(env, s, Event.CancelPending(p.id, t0 + 1)).state
             Core.step(env, c, Event.Tick(t0 + 100 * Time.HOUR)).state.rules shouldBe r
+        }
+    }
+
+    test("an old lockdown notice is cleared exactly when lockdown times change or setup ends") {
+        checkAll(cfg, Gens.rules, Arb.boolean(), Gens.events) { r, done, evs ->
+            var s = State(rules = r, setupDoneAt = if (done) 0L else null)
+            for (e in evs) {
+                val d = Core.step(Gens.env, s, e)
+                val should = s.rules.lockdown != d.state.rules.lockdown || (s.setupDoneAt == null && d.state.setupDoneAt != null)
+                (Effect.ClearLockdownNotice in d.effects) shouldBe should
+                if (should) d.effects.first() shouldBe Effect.ClearLockdownNotice
+                s = d.state
+            }
         }
     }
 })

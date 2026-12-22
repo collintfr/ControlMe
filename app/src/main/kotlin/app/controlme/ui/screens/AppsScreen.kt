@@ -78,7 +78,10 @@ fun AppsScreen(go: (Route) -> Unit) {
         if (filter == null && query.isBlank()) {
             item(key = "groups") {
                 SectionLabel(Copy.GROUPS)
-                for ((id, grp) in state.rules.groups.entries.sortedBy { it.value.name.lowercase() }) {
+                for ((kind, list) in state.rules.groupsByRule()) {
+                Text(groupLabel(kind), color = Palette.Muted, style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+                for ((id, grp) in list) {
                     ListItem(
                         modifier = Modifier.clickable { go(Route.Group(id)) },
                         colors = ListItemDefaults.colors(containerColor = Palette.Bg),
@@ -88,6 +91,7 @@ fun AppsScreen(go: (Route) -> Unit) {
                         },
                         trailingContent = { Text("›", color = Palette.Dim) },
                     )
+                }
                 }
                 TextButton({
                     val id = Clusters.newId(state.rules.groups.keys)

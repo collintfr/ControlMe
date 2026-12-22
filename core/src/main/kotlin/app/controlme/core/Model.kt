@@ -135,6 +135,22 @@ data class Rules(
         now == null || (includeOtherGroups && now != groupId)
     }
 
+    /**
+     * Your groups for lists: under each kind of rule (Controlled, Banned, Not counted, Essential, No rules),
+     * in A to Z order. Kinds with no groups are left out.
+     */
+    fun groupsByRule(): List<Pair<Group, List<Pair<String, AppGroup>>>> =
+        GROUP_ORDER.mapNotNull { kind ->
+            val list = groups.entries.filter { it.value.rules.group == kind }
+                .sortedWith(compareBy<Map.Entry<String, AppGroup>>({ it.value.name.lowercase() }, { it.key }))
+                .map { it.key to it.value }
+            if (list.isEmpty()) null else kind to list
+        }
+
+    /** Every app that's banned, on its own or through its group. */
+    fun bannedApps(): Set<String> =
+        (apps.keys + groups.values.flatMap { it.apps }).filter { effective(it).group == Group.Banned }.toSet()
+
     fun followsGroup(pkg: String): Boolean = app(pkg).group == Group.Normal && groupOf(pkg) != null
 
     /** The rules that apply to the app: its own, or else its group's. */
@@ -272,3 +288,7 @@ data class Env(
     /** Apps that are never blocked or counted: the launcher, system UI, the dialer. */
     val alwaysAllowed: Set<String> = emptySet(),
 )
+
+/** The order kinds of rules appear in lists. */
+val GROUP_ORDER = listOf(Group.Controlled, Group.Banned, Group.NotCounted, Group.Essential, Group.Normal)
+
