@@ -56,6 +56,8 @@ object Notifications {
         NotificationManagerCompat.from(context).notify(id, n)
     }
 
+    fun cancel(context: Context, id: Int) = NotificationManagerCompat.from(context).cancel(id)
+
     /** Opens ControlMe on the screen that sorts new apps. */
     fun sortNewAppsIntent(context: Context): PendingIntent = PendingIntent.getActivity(
         context, 1,

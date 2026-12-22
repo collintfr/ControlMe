@@ -67,6 +67,7 @@ class EffectRunner(private val context: Context, private val engine: Engine, pri
             is Effect.LockdownSoon -> Notifications.show(
                 context, Notifications.ID_LOCKDOWN, Notifications.REMINDERS, Copy.SLEEP_LOCKDOWN_SOON, Copy.lockdownSoon(e.startsAt, zone),
             )
+            Effect.ClearLockdownNotice -> Notifications.cancel(context, Notifications.ID_LOCKDOWN)
             is Effect.LockdownStarted -> Notifications.show(
                 context, Notifications.ID_LOCKDOWN, Notifications.REMINDERS, Copy.LOCKDOWN_ON, Copy.lockdownStarted(e.endsAt, zone),
             )
