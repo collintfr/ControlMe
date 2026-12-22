@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -101,10 +103,9 @@ fun Walkthrough(protection: Protection.Status, onRefresh: () -> Unit) {
                     val id = Clusters.newId(state.rules.groups.keys)
                     context.edit(Edit.SetGroup(id, AppGroup(Copy.NEW_GROUP)))
                     editing = id
-                }) { pkg, id ->
-                    val g = state.rules.groups.getValue(id)
-                    context.edit(Edit.SetGroup(id, g.copy(apps = g.apps + pkg)))
-                }
+                }, onNew = { pkg, name ->
+                    context.edit(Edit.SetGroup(Clusters.newId(state.rules.groups.keys), AppGroup(name, setOf(pkg))))
+                }) { pkg, id -> sortInto(context, state.rules, pkg, id) }
                 WStep.Total -> TotalPage(state.rules, avgCountedMin(state, engine.env, avg)) { goal, stepDown ->
                     context.edit(Edit.SetDailyTotal(goal))
                     val current = avgCountedMin(state, engine.env, avg)
@@ -180,7 +181,8 @@ fun UsagePage(on: Boolean, avgCountedMs: Long?, onAllow: () -> Unit) {
 fun GroupsPage(
     rules: Rules, apps: List<AppInfo>, avg: Map<String, Long>,
     onSort: (onlyLoose: Boolean) -> Unit = {},
-    onOpen: (String) -> Unit, onAdd: () -> Unit, onAssign: (pkg: String, groupId: String) -> Unit,
+    onOpen: (String) -> Unit, onAdd: () -> Unit, onNew: (pkg: String, name: String) -> Unit = { _, _ -> },
+    onAssign: (pkg: String, groupId: String) -> Unit,
 ) {
     var assigning by remember { mutableStateOf<AppInfo?>(null) }
     ScreenTitle(Copy.W_GROUPS_TITLE, Copy.W_GROUPS_SUB)
@@ -195,9 +197,9 @@ fun GroupsPage(
             }
         }
     }
-    val order = Clusters.KINDS.map { it.id }
-    val groups = rules.groups.entries.sortedBy { order.indexOf(it.key).let { i -> if (i < 0) Int.MAX_VALUE else i } }
-    for ((id, g) in groups) {
+    for ((kind, list) in rules.groupsByRule()) {
+    SectionLabel(groupLabel(kind))
+    for ((id, g) in list) {
         CardBox(Modifier.padding(vertical = 6.dp), onClick = { onOpen(id) }) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -213,6 +215,7 @@ fun GroupsPage(
                 }
             }
         }
+    }
     }
     TextButton(onAdd) { Text(Copy.ADD_A_GROUP) }
 
@@ -234,19 +237,9 @@ fun GroupsPage(
     }
 
     assigning?.let { a ->
-        AlertDialog(
-            onDismissRequest = { assigning = null },
-            title = { Text(Copy.putInGroup(a.label)) },
-            text = {
-                Column {
-                    for ((id, g) in groups) {
-                        Text(g.name, modifier = Modifier.fillMaxWidth().clickable { onAssign(a.pkg, id); assigning = null }.padding(vertical = 12.dp))
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton({ assigning = null }) { Text(Copy.CANCEL) } },
-        )
+        GroupPickerSheet(a.pkg, a.label, avg[a.pkg], rules, onDismiss = { assigning = null },
+            onPick = { id -> if (id != null) onAssign(a.pkg, id); assigning = null },
+            onNew = { name -> onNew(a.pkg, name); assigning = null })
     }
 }
 
@@ -372,9 +365,6 @@ fun SortOneByOne(
     val label = apps.firstOrNull { it.pkg == pkg }?.label ?: pkg
     val now = rules.groupOf(pkg)
     val next = { i += 1 }
-    val order = Clusters.KINDS.map { it.id }
-    val groups = rules.groups.entries.sortedBy { order.indexOf(it.key).let { n -> if (n < 0) Int.MAX_VALUE else n } }
-
     Column(Modifier.fillMaxSize()) {
         LinearProgressIndicator(progress = { i / queue.size.toFloat() }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
@@ -386,11 +376,14 @@ fun SortOneByOne(
                 Text(now?.let { Copy.inGroup(it.second.name) } ?: Copy.W_NOT_IN_GROUP, color = Palette.Accent,
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
             }
-            SectionLabel(Copy.PUT_IT_IN)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                for ((id, g) in groups) {
-                    FilterChip(now?.first == id, { onPick(pkg, id); next() }, { Text(g.name) })
+            Text(Copy.PUT_IT_IN, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+            for ((kind, list) in rules.groupsByRule()) {
+                SectionLabel(groupLabel(kind))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for ((id, g) in list) FilterChip(now?.first == id, { onPick(pkg, id); next() }, { Text(g.name) })
                 }
+            }
+            Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AssistChip({ naming = true }, { Text(Copy.ADD_A_GROUP) })
                 FilterChip(now == null, { onPick(pkg, null); next() }, { Text(Copy.NO_GROUP) })
             }
@@ -433,5 +426,65 @@ fun SortNewAppsScreen(avg: Map<String, Long>, back: () -> Unit) {
         },
         onPick = { pkg, id -> sortInto(context, state.rules, pkg, id) },
         onNew = { pkg, name -> context.edit(Edit.SetGroup(Clusters.newId(state.rules.groups.keys), AppGroup(name, setOf(pkg)))) })
+}
+
+/** A sheet that slides up to pick a group for one app. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GroupPickerSheet(
+    pkg: String, label: String, avgMs: Long?, rules: Rules,
+    onDismiss: () -> Unit, onPick: (groupId: String?) -> Unit, onNew: (name: String) -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.Surface,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        GroupPicker(pkg, label, avgMs, rules, onPick, onNew)
+    }
+}
+
+/** The list inside [GroupPickerSheet]: the app at the top, then every group, then "+ Add a group." */
+@Composable
+fun GroupPicker(pkg: String, label: String, avgMs: Long?, rules: Rules, onPick: (groupId: String?) -> Unit, onNew: (name: String) -> Unit) {
+    var naming by remember { mutableStateOf(false) }
+    val now = rules.groupOf(pkg)?.first
+    val sections = rules.groupsByRule()
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            AppIcon(pkg, 44.dp)
+            Column(Modifier.padding(start = 12.dp)) {
+                Text(Copy.putInGroup(label), style = MaterialTheme.typography.titleMedium)
+                avgMs?.takeIf { it > 0 }?.let { Text(Copy.perDay(it), color = Palette.Muted, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+        HorizontalDivider(color = Palette.Line)
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
+            for ((kind, list) in sections) {
+            item(key = "h$kind") { SectionLabel(groupLabel(kind), Modifier.padding(start = 12.dp, top = 8.dp)) }
+            items(list, key = { it.first }) { (id, g) ->
+                Row(Modifier.fillMaxWidth().clickable { onPick(id) }.padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(g.name, fontWeight = FontWeight.SemiBold)
+                        Text(Copy.groupSummary(g.rules, g.mode, g.apps.size), color = Palette.Muted,
+                            style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                        if (g.apps.isNotEmpty()) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            g.apps.take(6).forEach { AppIcon(it, 20.dp) }
+                            if (g.apps.size > 6) Text("+${g.apps.size - 6}", color = Palette.Dim, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    if (now == id) Text("✓", color = Palette.Accent, style = MaterialTheme.typography.titleMedium)
+                    else Text("›", color = Palette.Dim)
+                }
+                HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(horizontal = 20.dp))
+            }
+            }
+            item {
+                Row(Modifier.fillMaxWidth().clickable { naming = true }.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                    Text(Copy.ADD_A_GROUP, color = Palette.Accent, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+    if (naming) RenameDialog("", { naming = false }, title = Copy.NEW_GROUP) { name -> naming = false; onNew(name) }
 }
 

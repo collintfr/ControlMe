@@ -391,6 +391,8 @@ object Copy {
     const val GROUP_EMAIL = "Email"
     const val GROUP_MEETINGS = "Work chat and meetings"
     const val GROUP_TASKS = "Calendar, notes, and docs"
+    const val GROUP_BROWSERS = "Browsers and AI"
+    const val GROUP_TOOLS = "Phone tools"
     const val GROUP_MUSIC = "Music and podcasts"
 
     // App groups
