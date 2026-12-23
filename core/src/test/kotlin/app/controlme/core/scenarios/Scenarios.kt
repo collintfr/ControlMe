@@ -370,6 +370,70 @@ class Scenarios : FunSpec({
         feedBlock?.reason shouldBe FeedBlockReason.BlockedTime
         feedBlock?.opensAgainAt shouldBe Time.at(today + 1, 7 * 60, zone)
     }
+    story("20. Links from a reader: Firefox time counts on the reader") {
+        rules(Rules(apps = mapOf(
+            READER to AppRules(Group.Controlled, dailyLimitMin = 30),
+            FIREFOX to AppRules(Group.Controlled, dailyLimitMin = 15),
+        )))
+        at("Mon 08:00"); open(READER); use(10)
+        open(FIREFOX); use(10); open(READER); use(5)
+        Usage.appMs(state, today, READER) shouldBe 25 * Time.MINUTE
+        Usage.appMs(state, today, FIREFOX) shouldBe 0L
+        Usage.opens(state, today, READER) shouldBe 1
+
+        // You can't use Firefox to get past the reader's limit.
+        open(FIREFOX); use(5); expectBlocked(READER, BlockReason.AppLimit)
+
+        // Opened from the home screen, Firefox follows its own limit.
+        home(); open(FIREFOX); expectOpen(FIREFOX); use(15); expectBlocked(FIREFOX, BlockReason.AppLimit)
+    }
+
+    story("21. File picker: it opens even when your daily total is used up") {
+        rules(Rules(dailyTotalMin = 30, apps = mapOf(NOTES to AppRules(Group.Essential))))
+        at("Mon 10:00"); open(YOUTUBE); use(30); expectBlocked(YOUTUBE, BlockReason.DailyTotal)
+        home(); open(NOTES); use(1)
+        open(PICKER); blocks shouldBe emptyList(); use(2); blocks shouldBe emptyList()
+        open(NOTES); expectOpen(NOTES)
+        Usage.appMs(state, today, NOTES) shouldBe 3 * Time.MINUTE
+    }
+
+    story("22. Two banks: using up your app overrides leaves your rule overrides") {
+        rules(Rules(
+            apps = mapOf(YOUTUBE to AppRules(Group.Controlled, dailyLimitMin = 0)),
+            overrides = OverrideSettings(weeklyBudget = 1, ruleBudget = 2),
+        ))
+        at("Mon 19:00"); earn(OverrideTarget.App(YOUTUBE), 10)
+        today().overridesLeft shouldBe 0
+        today().ruleOverridesLeft shouldBe 2
+        at("Mon 19:15"); open(YOUTUBE)
+        expectBlocked(YOUTUBE, BlockReason.AppLimit).canOverride shouldBe false
+
+        edit(Edit.SetApp(YOUTUBE, AppRules(Group.Controlled, dailyLimitMin = 30)))
+        earn(OverrideTarget.Pending(state.pending.single().id), 1)
+        state.rules.app(YOUTUBE).dailyLimitMin shouldBe 30
+        today().ruleOverridesLeft shouldBe 1
+
+        at("Mon 08:00", week = 1); home()
+        (today().overridesLeft to today().ruleOverridesLeft) shouldBe (1 to 2)
+    }
+
+    story("23. New app grace: you fix a new app's rules without an override") {
+        rules(Rules(apps = mapOf(YOUTUBE to AppRules(Group.Controlled, dailyLimitMin = 60))))
+        at("Fri 19:00"); installed(NOTES)
+        edit(Edit.SetApp(NOTES, AppRules(Group.Controlled, dailyLimitMin = 10)))
+        at("Sat 18:00"); edit(Edit.SetApp(NOTES, AppRules(Group.Essential)))
+        state.rules.effective(NOTES).group shouldBe Group.Essential
+        state.pending shouldBe emptyList()
+
+        // YouTube isn't new, so raising its limit still waits.
+        edit(Edit.SetApp(YOUTUBE, AppRules(Group.Controlled, dailyLimitMin = 90)))
+        state.rules.app(YOUTUBE).dailyLimitMin shouldBe 60
+
+        // After 24 hours, Notes is like any other app.
+        edit(Edit.SetApp(NOTES, AppRules(Group.Controlled, dailyLimitMin = 10)))
+        at("Sat 19:00"); edit(Edit.SetApp(NOTES, AppRules(Group.Essential)))
+        state.rules.effective(NOTES).group shouldBe Group.Controlled
+    }
 })
 
 

@@ -55,7 +55,7 @@ fun CoverScreen(request: CoverRequest, onLeave: () -> Unit, onFinish: () -> Unit
                 }
                 is CoverRequest.Block -> BlockScreen(request, onLeave, earn)
                 is CoverRequest.Guard -> GuardScreen(request, onLeave, earn)
-                is CoverRequest.Earn -> ChallengePicker(request.target, request.what, Core.overridesLeft(context.engine.state.value, context.engine.env, context.engine.time()), onLeave, earn)
+                is CoverRequest.Earn -> ChallengePicker(request.target, request.what, Core.overridesLeft(context.engine.state.value, context.engine.env, context.engine.time(), request.target.bank), onLeave, earn)
             }
             is Stage.Challenge -> ChallengeScreen(s.kind, s.what, onCancel = onLeave) {
                 stage = if (s.target is OverrideTarget.Pending) {
@@ -146,7 +146,7 @@ private fun GuardScreen(r: CoverRequest.Guard, onBack: () -> Unit, earn: (Overri
         Spacer(Modifier.height(12.dp))
         if (!picking) {
             BigButton(Copy.EARN, outlined = true, enabled = r.canOverride) { picking = true }
-            Text(Copy.overridesLeftLine(r.overridesLeft), color = Palette.Dim, modifier = Modifier.padding(top = 16.dp))
+            Text(Copy.overridesLeftLine(r.overridesLeft, Bank.Rules), color = Palette.Dim, modifier = Modifier.padding(top = 16.dp))
         } else {
             ChallengeChoices(OverrideTarget.Settings, Copy.SETTINGS_WHAT, r.overridesLeft, state.rules.overrides, earn)
         }
@@ -168,7 +168,7 @@ private fun ChallengePicker(target: OverrideTarget, what: String, left: Int?, on
 private fun ChallengeChoices(target: OverrideTarget, what: String, left: Int?, settings: OverrideSettings, earn: (OverrideTarget, String, ChallengeKind) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         Text(Copy.NEED_MORE, style = MaterialTheme.typography.titleMedium)
-        Text(Copy.earnOverride(left), color = Palette.Muted, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
+        Text(Copy.earnOverride(left, target.bank), color = Palette.Muted, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
         if (left != 0) {
             for (k in ChallengeKind.entries.filter { it in settings.kinds }) {
                 CardBox(Modifier.padding(bottom = 10.dp), onClick = { earn(target, what, k) }) {

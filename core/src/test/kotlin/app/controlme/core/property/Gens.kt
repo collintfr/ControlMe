@@ -11,7 +11,10 @@ object Gens {
     val UTC: ZoneId = ZoneOffset.UTC
     val SELF = "io.github.collintfr.controlme"
     val LAUNCHER = "launcher"
-    val env = Env(UTC, SELF, setOf(LAUNCHER))
+    /** One of Android's own screens: never blocked, and its time counts on the app that opened it. */
+    val PICKER = "picker"
+    val BROWSER = "chrome"
+    val env = Env(UTC, SELF, setOf(LAUNCHER, PICKER), helpers = setOf(BROWSER, PICKER))
 
     val pkgs = listOf("yt", "reddit", "insta", "maps", "msg", "tiktok", "chrome")
     val pkg: Arb<String> = Arb.element(pkgs)
@@ -102,6 +105,7 @@ object Gens {
             sliderRounds = Arb.int(1..10).bind(),
             tapRounds = Arb.int(1..5).bind(),
             reasonWords = Arb.int(50..300).bind(),
+            ruleBudget = Arb.int(0..7).orNull(0.2).bind(),
         )
     }
 
@@ -155,7 +159,7 @@ object Gens {
 
     /** An event without a time; the stream generator adds increasing times. */
     private val eventAt: Arb<(Long) -> Event> = Arb.choice(
-        Arb.element(pkgs + LAUNCHER + SELF).map { p -> { t: Long -> Event.Foreground(p, t) } },
+        Arb.element(pkgs + LAUNCHER + SELF + PICKER).map { p -> { t: Long -> Event.Foreground(p, t) } },
         Arb.constant { t: Long -> Event.Tick(t) },
         Arb.constant { t: Long -> Event.Tick(t) },
         Arb.constant { t: Long -> Event.ScreenOff(t) },

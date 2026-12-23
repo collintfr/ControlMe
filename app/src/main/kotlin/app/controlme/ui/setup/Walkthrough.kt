@@ -302,10 +302,14 @@ fun LockdownPage(rules: Rules, onSet: (Lockdown) -> Unit) {
 @Composable
 fun OverridesPage(o: OverrideSettings, onSet: (OverrideSettings) -> Unit) {
     ScreenTitle(Copy.W_OVERRIDES_TITLE, Copy.W_OVERRIDES_SUB)
-    SectionLabel(Copy.OVERRIDES_EACH_WEEK)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (n in listOf(1, 2, 3, 5, 7)) FilterChip(o.weeklyBudget == n, { onSet(o.copy(weeklyBudget = n)) }, { Text("$n") })
-        FilterChip(o.weeklyBudget == null, { onSet(o.copy(weeklyBudget = null)) }, { Text(Copy.NO_LIMIT) })
+    for (b in Bank.entries) {
+        val pick: (Int?) -> Unit = { onSet(if (b == Bank.Apps) o.copy(weeklyBudget = it) else o.copy(ruleBudget = it)) }
+        SectionLabel(Copy.eachWeek(b))
+        Text(Copy.bankHelp(b), color = Palette.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (n in (listOf(1, 2, 3, 5, 7) + listOfNotNull(o.budget(b))).distinct().sorted()) FilterChip(o.budget(b) == n, { pick(n) }, { Text("$n") })
+            FilterChip(o.budget(b) == null, { pick(null) }, { Text(Copy.NO_LIMIT) })
+        }
     }
     SectionLabel(Copy.WAYS_TO_EARN_ONE)
     CardBox {

@@ -12,6 +12,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import app.controlme.catalog
+import app.controlme.core.Core
 import app.controlme.core.Effect
 import app.controlme.core.Event
 import app.controlme.core.Feed
@@ -53,7 +54,7 @@ class GuardService : AccessibilityService() {
                 Intent.ACTION_SCREEN_OFF -> { engine.send { Event.ScreenOff(it) }; feeds?.leave(); stopTicker() }
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
                     startTicker()
-                    rootInActiveWindow?.packageName?.toString()?.let { p -> engine.send { Event.Foreground(p, it) } }
+                    rootInActiveWindow?.packageName?.toString()?.takeIf { it !in WindowMapper.overlays }?.let { p -> engine.send { Event.Foreground(p, it) } }
                 }
             }
         }
@@ -159,7 +160,8 @@ class GuardService : AccessibilityService() {
         val texts = ArrayList<String>()
         collect(root, texts, budget = intArrayOf(400))
         val banned = engine.state.value.rules.bannedApps().associateBy { catalog.label(it) }
-        val page = GuardPatterns.classify(pkg, texts, getString(app.controlme.R.string.app_name), banned) ?: return
+        val newApps = Core.appsInGrace(engine.state.value, now).map { catalog.label(it) }.toSet()
+        val page = GuardPatterns.classify(pkg, texts, getString(app.controlme.R.string.app_name), banned, newApps) ?: return
         if (page == lastPage && now - lastPageAt < 3_000) return
         lastPage = page
         lastPageAt = now

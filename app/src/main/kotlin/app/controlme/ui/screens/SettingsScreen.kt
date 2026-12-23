@@ -17,7 +17,7 @@ import app.controlme.ui.theme.Palette
 import app.controlme.update.Updater
 import kotlinx.coroutines.launch
 
-private enum class SPick { Delay, Break, Budget, Slider, Tap, Words }
+private enum class SPick { Delay, Break, Budget, RuleBudget, Slider, Tap, Words }
 
 @Composable
 fun SettingsScreen(protection: Protection.Status, go: (Route) -> Unit) {
@@ -74,7 +74,12 @@ fun SettingsScreen(protection: Protection.Status, go: (Route) -> Unit) {
 
         SectionLabel(Copy.OVERRIDES)
         CardBox {
-            Row2(Copy.OVERRIDES_EACH_WEEK, o.weeklyBudget?.toString() ?: Copy.NO_LIMIT, Palette.Accent, onClick = { pick = SPick.Budget })
+            for (b in Bank.entries) {
+                Row2(Copy.eachWeek(b), Copy.bankHelp(b), onClick = { pick = if (b == Bank.Apps) SPick.Budget else SPick.RuleBudget }) {
+                    Text(o.budget(b)?.toString() ?: Copy.NO_LIMIT, color = Palette.Accent, style = MaterialTheme.typography.titleMedium)
+                }
+                if (b != Bank.entries.last()) LineDivider()
+            }
             LineDivider()
             Column(Modifier.padding(16.dp)) {
                 Text(Copy.WAYS_TO_EARN_ONE)
@@ -149,8 +154,11 @@ fun SettingsScreen(protection: Protection.Status, go: (Route) -> Unit) {
         SPick.Break -> NumberDialog(Copy.BREAK_REMINDER_FOR_ALL_APPS, r.breakReminderMin, 5..120, 5, { Copy.every(it) }, Copy.OFF, close) {
             context.edit(Edit.SetBreakReminder(it)); close()
         }
-        SPick.Budget -> NumberDialog(Copy.OVERRIDES_EACH_WEEK, o.weeklyBudget, 0..14, 1, { "$it" }, Copy.NO_LIMIT, close) {
+        SPick.Budget -> NumberDialog(Copy.eachWeek(Bank.Apps), o.weeklyBudget, 0..14, 1, { "$it" }, Copy.NO_LIMIT, close) {
             context.edit(Edit.SetOverrides(o.copy(weeklyBudget = it))); close()
+        }
+        SPick.RuleBudget -> NumberDialog(Copy.eachWeek(Bank.Rules), o.ruleBudget, 0..14, 1, { "$it" }, Copy.NO_LIMIT, close) {
+            context.edit(Edit.SetOverrides(o.copy(ruleBudget = it))); close()
         }
         SPick.Slider -> NumberDialog(Copy.SLIDER_ROUNDS, o.sliderRounds, 1..15, 1, { "$it rounds" }, null, close) {
             context.edit(Edit.SetOverrides(o.copy(sliderRounds = it!!))); close()

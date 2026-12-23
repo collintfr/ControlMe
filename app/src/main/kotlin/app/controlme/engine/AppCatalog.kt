@@ -127,6 +127,10 @@ class AppCatalog(private val context: Context) {
         return Helpers.systemScreens + pickers.filter(::isSystem)
     }
 
+    /** Apps whose time counts on the app that opened them. */
+    private fun helpers(): Set<String> =
+        browsers() + systemScreens() + Helpers.fileApps + GuardPatterns.settingsPackages + GuardPatterns.installerPackages
+
     /** Only browsers open a link to any website. Other apps only open links to their own sites. */
     private fun browsers(): Set<String> =
         acts(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/")).addCategory(Intent.CATEGORY_BROWSABLE))
@@ -142,7 +146,7 @@ class AppCatalog(private val context: Context) {
         return (home + imes + listOfNotNull(dialer) + SYSTEM + GuardPatterns.settingsPackages + GuardPatterns.installerPackages + systemScreens()).toSet()
     }
 
-    fun env(): Env = Env(ZoneId.systemDefault(), context.packageName, alwaysAllowed())
+    fun env(): Env = Env(ZoneId.systemDefault(), context.packageName, alwaysAllowed(), helpers())
 
     companion object {
         val GAME_ENGINE_FILES = listOf(

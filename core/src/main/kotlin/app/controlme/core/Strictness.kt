@@ -86,7 +86,7 @@ object Strictness {
     private fun planFor(r: Rules, pkg: String) = r.appPlans[pkg]?.takeIf { r.app(pkg).group == Group.Controlled }
 
     /** Compares the rules that apply to one app, from its own rules or its group's. [records] says where [a]'s plans are now. */
-    fun app(a: Rules, b: Rules, pkg: String, today: Int, records: Map<String, PlanRecord> = emptyMap()): Dir {
+    fun app(a: Rules, b: Rules, pkg: String, today: Int, records: Map<String, PlanRecord> = emptyMap(), ignore: Set<String> = emptySet()): Dir {
         val ra = a.effective(pkg)
         val rb = b.effective(pkg)
         val rank = higher(groupRank(ra.group), groupRank(rb.group))
@@ -100,7 +100,7 @@ object Strictness {
         else series(pa, x.dailyLimitMin, pb, y.dailyLimitMin, today, records[Limits.appKey(pkg)])
         // Sharing a limit with more apps is stricter. It only matters when there is a limit to share.
         val capped = listOf(x.dailyLimitMin, y.dailyLimitMin, x.maxOpensPerDay, y.maxOpensPerDay, pa, pb).any { it != null }
-        val poolDir = if (capped) allowSet(b.pool(pkg), a.pool(pkg)) else Dir.Same
+        val poolDir = if (capped) allowSet(b.pool(pkg) - ignore, a.pool(pkg) - ignore) else Dir.Same
         return combine(
             listOf(
                 limitDir,
@@ -127,6 +127,7 @@ object Strictness {
     fun overrides(a: OverrideSettings, b: OverrideSettings): Dir = combine(
         listOf(
             limit(a.weeklyBudget, b.weeklyBudget),
+            limit(a.ruleBudget, b.ruleBudget),
             allowSet(a.kinds, b.kinds),
             higher(a.sliderRounds, b.sliderRounds),
             higher(a.tapRounds, b.tapRounds),
@@ -134,10 +135,11 @@ object Strictness {
         ),
     )
 
-    fun compare(a: Rules, b: Rules, today: Int, records: Map<String, PlanRecord> = emptyMap()): Dir = combine(
+    /** Compares every rule. Leaves out the rules for apps in [ignore], and those apps' share of a group's limit. */
+    fun compare(a: Rules, b: Rules, today: Int, records: Map<String, PlanRecord> = emptyMap(), ignore: Set<String> = emptySet()): Dir = combine(
         sequence {
             val members = (a.groups.values + b.groups.values).flatMap { it.apps }
-            for (pkg in a.apps.keys + b.apps.keys + a.appPlans.keys + b.appPlans.keys + members) yield(app(a, b, pkg, today, records))
+            for (pkg in a.apps.keys + b.apps.keys + a.appPlans.keys + b.appPlans.keys + members - ignore) yield(app(a, b, pkg, today, records, ignore))
             yield(total(a, b, today, records))
             yield(blockBits(Lockdowns.weekCoverage(a.lockdown), Lockdowns.weekCoverage(b.lockdown)))
             yield(overrides(a.overrides, b.overrides))

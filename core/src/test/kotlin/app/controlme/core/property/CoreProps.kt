@@ -50,10 +50,11 @@ class CoreProps : FunSpec({
             var s = State(rules = r, setupDoneAt = 0L)
             for (e in evs) {
                 s = Core.step(env, s, e).state
-                s.rules.overrides.weeklyBudget?.let { b ->
+                for (bank in Bank.entries) s.rules.overrides.budget(bank)?.let { b ->
                     // The budget can drop after you used some; you just get none left.
-                    (Core.overridesLeft(s, env, e.at) ?: 0) shouldBeGreaterThanOrEqual 0
-                    if (s.overridesUsed > b) (Core.overridesLeft(s, env, e.at) ?: 0) shouldBe 0
+                    val used = if (bank == Bank.Apps) s.overridesUsed else s.ruleOverridesUsed
+                    (Core.overridesLeft(s, env, e.at, bank) ?: 0) shouldBeGreaterThanOrEqual 0
+                    if (used > b) (Core.overridesLeft(s, env, e.at, bank) ?: 0) shouldBe 0
                 }
             }
         }
@@ -82,7 +83,7 @@ class CoreProps : FunSpec({
             var s = State(rules = r, setupDoneAt = 0L)
             repeat(n) { i -> s = Core.step(env, s, Event.OverrideEarned(OverrideTarget.App(p), 5, Gens.BASE + i * Time.MINUTE)).state }
             val nextWeek = Gens.BASE + 7 * 24 * Time.HOUR
-            Core.overridesLeft(Core.step(env, s, Event.Tick(nextWeek)).state, env, nextWeek) shouldBe r.overrides.weeklyBudget
+            Core.overridesLeft(Core.step(env, s, Event.Tick(nextWeek)).state, env, nextWeek, Bank.Apps) shouldBe r.overrides.weeklyBudget
         }
     }
 
@@ -106,7 +107,7 @@ class CoreProps : FunSpec({
 
     test("an override can start a waiting change right away") {
         checkAll(cfg, Gens.rules, Gens.edit) { r0, e ->
-            val r = r0.copy(overrides = r0.overrides.copy(weeklyBudget = null), loosenDelayMin = 24 * 60)
+            val r = r0.copy(overrides = r0.overrides.copy(ruleBudget = null), loosenDelayMin = 24 * 60)
             val t0 = Gens.BASE + 9 * Time.HOUR
             val s = Core.step(env, State(rules = r, setupDoneAt = 0L), Event.EditRules(e, t0)).state
             val waiting = s.pending.singleOrNull() ?: return@checkAll

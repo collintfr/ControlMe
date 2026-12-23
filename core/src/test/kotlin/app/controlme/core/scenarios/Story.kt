@@ -13,7 +13,7 @@ import java.time.ZoneId
  * events the Android shell sends, then checks what ControlMe decided.
  */
 class Story(val zone: ZoneId = ZoneId.of("America/Chicago")) {
-    val env = Env(zone, SELF, setOf(LAUNCHER))
+    val env = Env(zone, SELF, setOf(LAUNCHER, PICKER), helpers = setOf(PICKER, FIREFOX))
     /** Stories start after setup, so looser changes wait. Call [freshInstall] to start before setup. */
     var state = State(setupDoneAt = 0L)
     var now: Long = Time.at(WEEK0, 8 * 60, zone)
@@ -125,5 +125,10 @@ const val MESSAGES = "com.google.android.apps.messaging"
 const val SNAPCHAT = "com.snapchat.android"
 const val MAPS = "com.google.android.apps.maps"
 const val CHROME = "com.android.chrome"
+/** Android's file picker. It's also named "Files", but it isn't Files by Google. */
+const val PICKER = "com.google.android.documentsui"
+const val READER = "com.example.rss"
+const val FIREFOX = "org.mozilla.firefox"
+const val NOTES = "com.example.notes"
 const val GAME_A = "com.example.games.puzzle"
 const val GAME_B = "com.example.games.racing"
