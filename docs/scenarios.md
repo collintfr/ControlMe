@@ -59,3 +59,15 @@ You set 20 minutes a day for all feeds together, and allow videos people send yo
 
 ## 19. Time per interval
 You allow 5 minutes of Shorts in every hour, and none from 10:00 PM to 7:00 AM. You start watching at 8:00 PM. After 5 minutes, ControlMe closes Shorts and says it opens again at 9:00 PM. At 9:00 PM it opens. At 10:00 PM it's closed until 7:00 AM.
+
+## 20. Links from a reader
+Your RSS reader has a 30-minute limit, and Firefox has a 15-minute limit. You read for 10 minutes, tap a link, and read it in Firefox for 10 minutes. Then you go back to the reader for 5 minutes. All 25 minutes count on the reader, and none on Firefox. You open another link, and after 5 minutes ControlMe says you've used your 30 minutes on the reader. You go home and open Firefox. It opens, and its own 15 minutes start.
+
+## 21. File picker
+Your daily total is 30 minutes, and Notes is essential. YouTube uses up the total. You open Notes and tap to add a file. Android's file picker opens, even though your total is used up. The 2 minutes you spend there count on Notes.
+
+## 22. Two banks
+You get 1 app override and 2 rule overrides a week. On Monday you use your app override on YouTube. When the time is up, ControlMe blocks YouTube again, and you have no app overrides left. You raise YouTube's limit and use a rule override to start the change now. You have 1 rule override left. Next Monday, both banks are full again.
+
+## 23. New app grace
+On Friday at 7:00 PM you install Notes and give it a 10-minute limit. On Saturday at 6:00 PM you make it essential. That starts right away, because Notes is new. You also raise YouTube's limit, but that waits, because YouTube isn't new. At 7:00 PM the 24 hours are over, and looser changes to Notes wait too.

@@ -18,9 +18,11 @@ ControlMe helps you use your phone less. Unlike Android's Digital Wellbeing, it 
 - **Take a breath:** Wait a few seconds before a controlled app opens.
 - **Break reminders:** A nudge after you've used an app for a set time.
 - **Sleep lockdown:** On a schedule, only essential apps open.
-- **Overrides:** Earn more time by writing a 150-word reason, stopping a slider on a number, or tapping numbers in order. You get a weekly budget.
+- **Overrides:** Earn more time by writing a 150-word reason, stopping a slider on a number, or tapping numbers in order. You get 2 weekly banks: one to open apps, and one to change rules.
 - **Step-down plan:** ControlMe lowers your limits a little each week. You choose how: by a percent, by a fixed number of minutes (with a finish date if you like), or matched to how much you used last week. See [what the research says](docs/step-down-research.md).
 - **Rules you loosen wait** to start. You choose the wait, from 15 minutes to 24 hours. Rules you tighten start right away. For 24 hours after setup, every change starts right away, unless you turn that grace period off.
+- **New apps:** For 24 hours after you install an app for the first time, you can change its rules right away. Lists in Android Settings that show the new app aren't guarded, so you can give it permissions. ControlMe's own page stays guarded.
+- **Apps that open other apps:** When an app opens a browser, Android Settings, a file app, or a file picker, the time counts on the app you started from. ControlMe never blocks Android's own file picker. If you open the browser from your home screen, its time counts on the browser.
 - **Widgets:** A 1 x 1 ring with your time left, and a 2 x 2 widget with the ring and a list of today's apps that scrolls. You can resize both.
 - **Your colors:** On Android 12 and newer, the app and widgets use your phone's system colors (Material You).
 - **Updater:** ControlMe checks this repo's GitHub Releases.
