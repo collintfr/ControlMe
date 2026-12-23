@@ -16,6 +16,7 @@ import app.controlme.core.AppSignal
 import app.controlme.core.Env
 import app.controlme.core.InstalledApp
 import app.controlme.core.GuardPatterns
+import app.controlme.core.Helpers
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 
@@ -53,8 +54,6 @@ class AppCatalog(private val context: Context) {
 
     /** For each clue, the apps that can do it. Each question asks Android once, for every app at the same time. */
     private fun signalHandlers(): Map<AppSignal, Set<String>> {
-        fun acts(i: Intent) = runCatching { pm.queryIntentActivities(i, PackageManager.MATCH_ALL).map { it.activityInfo.packageName }.toSet() }
-            .getOrDefault(emptySet())
         fun svcs(i: Intent) = runCatching { pm.queryIntentServices(i, PackageManager.MATCH_ALL).map { it.serviceInfo.packageName }.toSet() }
             .getOrDefault(emptySet())
         val content = Uri.parse("content://media/external/file/1")
@@ -69,8 +68,7 @@ class AppCatalog(private val context: Context) {
             AppSignal.TakesPhotos to acts(Intent(MediaStore.ACTION_IMAGE_CAPTURE)),
             AppSignal.OpensPhotos to acts(Intent(Intent.ACTION_VIEW).setDataAndType(content, "image/*")),
             AppSignal.OpensVideos to acts(Intent(Intent.ACTION_VIEW).setDataAndType(content, "video/*")),
-            // Only browsers open a link to any website. Other apps only open links to their own sites.
-            AppSignal.Browser to acts(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/")).addCategory(Intent.CATEGORY_BROWSABLE)),
+            AppSignal.Browser to browsers(),
             AppSignal.Alarm to acts(Intent(AlarmClock.ACTION_SET_ALARM)),
             AppSignal.Calendar to acts(Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI)),
         )
@@ -116,7 +114,24 @@ class AppCatalog(private val context: Context) {
 
     fun forget(pkg: String) { labels.remove(pkg) }
 
-    /** Apps that are never blocked or counted: launchers, system UI, the phone app, keyboards, and Android itself. */
+    private fun acts(i: Intent): Set<String> =
+        runCatching { pm.queryIntentActivities(i, PackageManager.MATCH_ALL).map { it.activityInfo.packageName }.toSet() }.getOrDefault(emptySet())
+
+    private fun isSystem(pkg: String): Boolean =
+        runCatching { pm.getApplicationInfo(pkg, 0).flags and ApplicationInfo.FLAG_SYSTEM != 0 }.getOrDefault(false)
+
+    /** This phone's file and photo pickers, plus Android's other screens that apps open. */
+    private fun systemScreens(): Set<String> {
+        val pickers = acts(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")) +
+            acts(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE))
+        return Helpers.systemScreens + pickers.filter(::isSystem)
+    }
+
+    /** Only browsers open a link to any website. Other apps only open links to their own sites. */
+    private fun browsers(): Set<String> =
+        acts(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/")).addCategory(Intent.CATEGORY_BROWSABLE))
+
+    /** Apps that are never blocked or counted by themselves: launchers, system UI, the phone app, keyboards, pickers, and Android itself. */
     fun alwaysAllowed(): Set<String> {
         val home = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
             .map { it.activityInfo.packageName }
@@ -124,7 +139,7 @@ class AppCatalog(private val context: Context) {
         val imes = runCatching {
             context.getSystemService(InputMethodManager::class.java).enabledInputMethodList.map { it.packageName }
         }.getOrDefault(emptyList())
-        return (home + imes + listOfNotNull(dialer) + SYSTEM + GuardPatterns.settingsPackages + GuardPatterns.installerPackages).toSet()
+        return (home + imes + listOfNotNull(dialer) + SYSTEM + GuardPatterns.settingsPackages + GuardPatterns.installerPackages + systemScreens()).toSet()
     }
 
     fun env(): Env = Env(ZoneId.systemDefault(), context.packageName, alwaysAllowed())
