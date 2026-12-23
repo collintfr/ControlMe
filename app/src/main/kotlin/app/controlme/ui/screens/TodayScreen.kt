@@ -126,20 +126,29 @@ fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit, startByGroup
         item {
             Spacer(Modifier.height(12.dp))
             CardBox {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(Copy.OVERRIDES_THIS_WEEK, color = Palette.Muted, modifier = Modifier.weight(1f))
-                    Text(Copy.overridesLeft(t.overridesLeft, t.overridesBudget), fontWeight = FontWeight.SemiBold)
-                    val budget = t.overridesBudget
-                    if (budget != null && budget <= 10) {
-                        Spacer(Modifier.width(8.dp))
-                        repeat(budget) { i ->
-                            Box(Modifier.padding(2.dp).size(10.dp).clip(CircleShape)
-                                .background(if (i < budget - (t.overridesLeft ?: 0)) Palette.Warn else Palette.Surface2))
-                        }
-                    }
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text(Copy.OVERRIDES_THIS_WEEK, color = Palette.Muted)
+                    BankRow(Bank.Apps, t.overridesLeft, t.overridesBudget)
+                    BankRow(Bank.Rules, t.ruleOverridesLeft, t.ruleOverridesBudget)
                 }
             }
             Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+/** Overrides used this week from one bank, with a dot for each. */
+@Composable
+private fun BankRow(bank: Bank, left: Int?, budget: Int?) {
+    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(Copy.bankName(bank), modifier = Modifier.weight(1f))
+        Text(Copy.overridesLeft(left, budget), fontWeight = FontWeight.SemiBold)
+        if (budget != null && budget <= 7) {
+            Spacer(Modifier.width(8.dp))
+            repeat(budget) { i ->
+                Box(Modifier.padding(2.dp).size(10.dp).clip(CircleShape)
+                    .background(if (i < budget - (left ?: 0)) Palette.Warn else Palette.Surface2))
+            }
         }
     }
 }

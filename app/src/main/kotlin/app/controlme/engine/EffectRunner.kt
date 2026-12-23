@@ -88,8 +88,8 @@ class EffectRunner(private val context: Context, private val engine: Engine, pri
                     context.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${e.pkg}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
             }
-            Effect.NoOverridesLeft -> Notifications.show(
-                context, Notifications.ID_OVERRIDES, Notifications.ALERTS, Copy.NO_OVERRIDES_LEFT, Copy.earnOverride(0),
+            is Effect.NoOverridesLeft -> Notifications.show(
+                context, Notifications.ID_OVERRIDES, Notifications.ALERTS, Copy.NO_OVERRIDES_LEFT, Copy.earnOverride(0, e.bank),
             )
             Effect.RefreshWidget -> {
                 val now = System.currentTimeMillis()

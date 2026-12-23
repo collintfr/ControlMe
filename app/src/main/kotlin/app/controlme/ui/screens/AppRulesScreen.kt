@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.controlme.catalog
 import app.controlme.core.*
+import app.controlme.engine
 import app.controlme.ui.*
 import app.controlme.ui.theme.Palette
 
@@ -55,7 +56,8 @@ fun AppRulesScreen(pkg: String, go: (Route) -> Unit, back: () -> Unit) {
         val mine = state.pending.filter { it.edit.key == "app:$pkg" || it.edit.key == "appPlan:$pkg" }
         if (mine.isNotEmpty()) { Spacer(Modifier.height(12.dp)); PendingCards(mine) }
         Spacer(Modifier.height(12.dp))
-        WaitNote(state)
+        val newUntil = Core.newAppGraceEndsAt(state, pkg, rememberNow())
+        if (newUntil != null) InfoNote(Copy.newAppGrace(newUntil, context.engine.env.zone)) else WaitNote(state)
         if (r.group != Group.Normal) {
             TextButton({ set(AppRules()) }, Modifier.padding(top = 8.dp)) { Text(Copy.removeAllRules(label), color = Palette.Muted) }
         }

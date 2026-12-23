@@ -36,7 +36,16 @@ object Copy {
     fun lockdownStarts(at: Long, zone: ZoneId) = "Sleep lockdown starts at ${clock(at, zone)}"
     fun lockdownUntil(at: Long, zone: ZoneId) = "Only essential apps open until ${clock(at, zone)}."
     fun overridesLeft(left: Int?, budget: Int?) =
-        if (left == null || budget == null) "You can use overrides any time." else "${budget - left} of $budget used"
+        if (left == null || budget == null) NO_LIMIT else "${budget - left} of $budget used"
+    fun bankName(b: Bank) = when (b) {
+        Bank.Apps -> "App overrides"
+        Bank.Rules -> "Rule overrides"
+    }
+    fun bankHelp(b: Bank) = when (b) {
+        Bank.Apps -> "Open an app or feed, or end lockdown early"
+        Bank.Rules -> "Start a waiting change now, or open a guarded page"
+    }
+    private fun bankCount(b: Bank, n: Int) = "$n ${if (b == Bank.Apps) "app" else "rule"} override${if (n == 1) "" else "s"}"
     fun gap(ms: Long) = "ControlMe was off for ${duration(ms)} today. Time in that gap wasn't counted."
     const val NO_LIMIT = "No limit"
     const val NOT_COUNTED = "Not counted"
@@ -182,11 +191,10 @@ object Copy {
     }
 
     const val NEED_MORE = "Need more time?"
-    fun earnOverride(left: Int?) = when (left) {
+    fun earnOverride(left: Int?, bank: Bank) = when (left) {
         null -> "Earn an override. Every override takes the same effort."
-        0 -> "You've used all your overrides this week. They come back on Monday."
-        1 -> "Earn an override. You have 1 left this week."
-        else -> "Earn an override. You have $left left this week."
+        0 -> "You've used all your ${bankName(bank).lowercase()} this week. They come back on Monday."
+        else -> "Earn an override. You have ${bankCount(bank, left)} left this week."
     }
     const val CHOOSE_TIME_AFTER = "When you finish, you choose how much time you need."
     const val UNINSTALL = "Uninstall"
@@ -305,10 +313,9 @@ object Copy {
     const val GUARD_BODY = "Changes here could turn off your limits. To keep going, earn an override."
     const val GO_BACK = "Go back"
     const val EARN = "Earn an override"
-    fun overridesLeftLine(left: Int?) = when (left) {
-        null -> "Overrides have no weekly limit."
-        1 -> "You have 1 override left this week."
-        else -> "You have $left overrides left this week."
+    fun overridesLeftLine(left: Int?, bank: Bank) = when (left) {
+        null -> "${bankName(bank)} have no weekly limit."
+        else -> "You have ${bankCount(bank, left)} left this week."
     }
 
     // Banned install
@@ -453,7 +460,7 @@ object Copy {
     const val BREAK_REMINDER_FOR_ALL_APPS = "Break reminder for all apps"
     const val ESSENTIAL_APPS = "Essential apps"
     const val OVERRIDES = "Overrides"
-    const val OVERRIDES_EACH_WEEK = "Overrides each week"
+    fun eachWeek(b: Bank) = "${bankName(b)} each week"
     const val WAYS_TO_EARN_ONE = "Ways to earn one"
     const val SLIDER_ROUNDS = "Slider rounds"
     const val TAP_IN_ORDER_ROUNDS = "Tap-in-order rounds"
@@ -627,7 +634,7 @@ object Copy {
         val parts = (Feed.entries + null).filter { Feeds.rules(r, it).active }
         if (parts.isNotEmpty()) add("Parts of apps with rules: ${parts.joinToString(", ") { feedName(it) }}")
         add(if (r.lockdown.enabled) "Sleep lockdown: ${hm(r.lockdown.window.start)} to ${hm(r.lockdown.window.end)}" else "No sleep lockdown")
-        add(r.overrides.weeklyBudget?.let { "$it overrides a week" } ?: "No limit on overrides")
+        for (b in Bank.entries) add(r.overrides.budget(b)?.let { "${bankCount(b, it)} a week" } ?: "No limit on ${bankName(b).lowercase()}")
         add("Looser changes wait ${minutes(r.loosenDelayMin.toLong())}")
     }
 
@@ -669,7 +676,9 @@ object Copy {
     fun newAppBody(app: String) = "You installed $app. Tap to put it in a group."
     fun newAppsBody(n: Int) = "You installed $n new apps. Tap to put them in groups."
     fun newAppsCard(n: Int) = if (n == 1) "1 new app to sort" else "$n new apps to sort"
-    const val NEW_APPS_HELP = "New apps have no rules until you put them in a group."
+    const val NEW_APPS_HELP = "New apps have no rules until you put them in a group. For 24 hours, any change to a new app's rules starts right away."
+    fun newAppGrace(endsAt: Long, zone: ZoneId) =
+        "This app is new. Until ${dayFmtShort(endsAt, zone)} at ${clock(endsAt, zone)}, changes to its own rules start right away."
     const val SORT_NOW = "Sort now"
     const val NOT_NOW = "Not now"
 

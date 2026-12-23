@@ -98,13 +98,28 @@ enum class ChallengeKind { Reason, Slider, TapOrder }
 
 @Serializable
 data class OverrideSettings(
-    /** Overrides you get each week. Null means no limit. */
+    /** Overrides you get each week to open apps. Null means no limit. */
     val weeklyBudget: Int? = 3,
     val kinds: Set<ChallengeKind> = ChallengeKind.entries.toSet(),
     val sliderRounds: Int = 5,
     val tapRounds: Int = 3,
     val reasonWords: Int = 150,
-)
+    /** Overrides you get each week to change rules. Null means no limit. Starts out the same as [weeklyBudget]. */
+    val ruleBudget: Int? = weeklyBudget,
+) {
+    fun budget(bank: Bank): Int? = when (bank) {
+        Bank.Apps -> weeklyBudget
+        Bank.Rules -> ruleBudget
+    }
+}
+
+/** Overrides come from 2 separate banks, each with its own weekly number. */
+enum class Bank {
+    /** Opens apps and parts of apps, and ends lockdown early. */
+    Apps,
+    /** Starts a waiting rule change now, and opens ControlMe's guarded settings. */
+    Rules,
+}
 
 /** Everything you can set. Loosening any of it waits [loosenDelayMin], except right after setup. */
 @Serializable
@@ -260,10 +275,17 @@ data class Session(
     val startedAt: Long,
     val countedUntil: Long,
     val lastReminderAt: Long? = null,
+    /** The app on screen, if [pkg] opened it to finish a job, like a file picker. Its time counts on [pkg]. */
+    val helper: String? = null,
 )
 
 @Serializable
-data class LastApp(val pkg: String, val leftAt: Long)
+data class LastApp(
+    val pkg: String,
+    val leftAt: Long,
+    /** Set if the screen turned off while [pkg] had this helper open, so ControlMe can pick up where you left off. */
+    val helper: String? = null,
+)
 
 /** A time when ControlMe wasn't running while the phone was in use. */
 @Serializable
@@ -291,7 +313,12 @@ data class State(
     val lastApp: LastApp? = null,
     val grants: List<Grant> = emptyList(),
     val overrideWeek: Int = 0,
+    /** App overrides used this week. */
     val overridesUsed: Int = 0,
+    /** Rule overrides used this week. */
+    val ruleOverridesUsed: Int = 0,
+    /** True once you've had the one-time reset that came with separate override banks. */
+    val hadBankReset: Boolean = false,
     /** package -> time until which the app may open without a breather. */
     val breatherPass: Map<String, Long> = emptyMap(),
     val remindedLockdownFor: Long? = null,
@@ -305,6 +332,11 @@ data class State(
     val setupDoneAt: Long? = null,
     /** Apps installed after setup that aren't in a group yet, oldest first. ControlMe offers to sort them. */
     val newApps: List<String> = emptyList(),
+    /**
+     * package -> when you first installed it. 0 means it was here before ControlMe started keeping track.
+     * Entries stay after you uninstall an app, so installing it again doesn't make it new.
+     */
+    val installs: Map<String, Long> = emptyMap(),
     /** epoch day -> feed -> milliseconds watched. Stories have their own keys. */
     val feedUse: Map<Int, Map<String, Long>> = emptyMap(),
     /** Feed, or "all" -> the interval running now. */
@@ -319,6 +351,8 @@ data class Env(
     val self: String,
     /** Apps that are never blocked or counted: the launcher, system UI, the dialer. */
     val alwaysAllowed: Set<String> = emptySet(),
+    /** Apps whose time counts on the app that opened them: browsers, Android Settings, and file pickers. See [Helpers]. */
+    val helpers: Set<String> = emptySet(),
 )
 
 /** The order kinds of rules appear in lists. */

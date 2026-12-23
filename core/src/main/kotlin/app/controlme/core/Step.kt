@@ -45,6 +45,12 @@ sealed interface Page {
 
 @Serializable
 sealed interface OverrideTarget {
+    /** Which weekly bank an override for this comes from. */
+    val bank: Bank get() = when (this) {
+        is App, Lockdown, is FeedPart -> Bank.Apps
+        Settings, is Pending -> Bank.Rules
+    }
+
     @Serializable data class App(val pkg: String) : OverrideTarget
     @Serializable data object Lockdown : OverrideTarget
     @Serializable data object Settings : OverrideTarget
@@ -76,7 +82,7 @@ sealed interface Effect {
     /** A new app to sort into a group. [waiting] is how many new apps are waiting, this one included. */
     data class NewApp(val pkg: String, val waiting: Int) : Effect
     data class Launch(val pkg: String) : Effect
-    data object NoOverridesLeft : Effect
+    data class NoOverridesLeft(val bank: Bank) : Effect
     data object RefreshWidget : Effect
 }
 
@@ -103,6 +109,9 @@ object Core {
     /** After setup, changes start right away for this long, if the grace period is on. */
     const val SETUP_GRACE_MS = 24 * Time.HOUR
 
+    /** After you install an app for the first time, changes to its rules start right away for this long. */
+    const val NEW_APP_GRACE_MS = 24 * Time.HOUR
+
     /** How long looser changes can wait, in minutes. */
     val DELAY_CHOICES = listOf(15, 30, 60, 2 * 60, 4 * 60, 8 * 60, 12 * 60, 24 * 60)
 
@@ -118,15 +127,32 @@ object Core {
         return if (changesStartNow(state, at)) done + SETUP_GRACE_MS else null
     }
 
-    fun overridesLeft(state: State, env: Env, at: Long): Int? {
-        val budget = state.rules.overrides.weeklyBudget ?: return null
-        val week = Time.weekStart(Time.day(at, env.zone))
-        val used = if (state.overrideWeek == week) state.overridesUsed else 0
+    /** When the grace period for new app [pkg] ends, if it's running now. */
+    fun newAppGraceEndsAt(state: State, pkg: String, at: Long): Long? =
+        state.installs[pkg]?.let { it + NEW_APP_GRACE_MS }?.takeIf { at < it }
+
+    /** Apps in their new app grace period. */
+    fun appsInGrace(state: State, at: Long): Set<String> =
+        state.installs.keys.filterTo(mutableSetOf()) { newAppGraceEndsAt(state, it, at) != null }
+
+    /** Whether ControlMe has seen [pkg] before: it was installed or used, or you set rules for it. */
+    private fun known(s: State, pkg: String): Boolean =
+        pkg in s.installs || pkg in s.rules.apps || pkg in s.rules.appPlans || s.rules.groupOf(pkg) != null ||
+            s.usage.values.any { pkg in it } || s.opens.values.any { pkg in it }
+
+    /** Overrides left this week in [bank]. Null means there's no limit. */
+    fun overridesLeft(state: State, env: Env, at: Long, bank: Bank): Int? {
+        val budget = state.rules.overrides.budget(bank) ?: return null
+        val used = when {
+            state.overrideWeek != Time.weekStart(Time.day(at, env.zone)) -> 0
+            bank == Bank.Apps -> state.overridesUsed
+            else -> state.ruleOverridesUsed
+        }
         return maxOf(0, budget - used)
     }
 
-    fun canOverride(state: State, env: Env, at: Long): Boolean =
-        state.rules.overrides.kinds.isNotEmpty() && overridesLeft(state, env, at) != 0
+    fun canOverride(state: State, env: Env, at: Long, bank: Bank): Boolean =
+        state.rules.overrides.kinds.isNotEmpty() && overridesLeft(state, env, at, bank) != 0
 
     /** The one entry point: apply [event] to [state]. */
     fun step(env: Env, state: State, event: Event): Decision {
@@ -152,7 +178,7 @@ object Core {
         val cur = s.session ?: return s
         val last = s.lastSeen ?: return s.copy(session = null)
         val gaps = if (at - last > GAP_REPORT_MS) (s.gaps + Gap(last, at)).takeLast(20) else s.gaps
-        return s.copy(session = null, lastApp = LastApp(cur.pkg, last), gaps = gaps)
+        return s.copy(session = null, lastApp = LastApp(cur.pkg, last, cur.helper), gaps = gaps)
     }
 
     private fun housekeeping(env: Env, s0: State, at: Long): State {
@@ -160,7 +186,9 @@ object Core {
         val today = Time.day(at, env.zone)
         // New week: reset overrides used.
         val week = Time.weekStart(today)
-        if (s.overrideWeek != week) s = s.copy(overrideWeek = week, overridesUsed = 0)
+        if (s.overrideWeek != week) s = s.copy(overrideWeek = week, overridesUsed = 0, ruleOverridesUsed = 0)
+        // Once, after the update that split overrides into 2 banks: start both banks full.
+        if (!s.hadBankReset) s = s.copy(hadBankReset = true, overridesUsed = 0, ruleOverridesUsed = 0)
         // Waiting rule changes whose time has come.
         val due = s.pending.filter { it.effectiveAt <= at }.sortedBy { it.effectiveAt }
         if (due.isNotEmpty()) {
@@ -194,6 +222,7 @@ object Core {
         if (edit is Edit.ResetAll) return State(
             usage = s.usage, opens = s.opens, totalLimits = s.totalLimits, session = s.session,
             overrideWeek = s.overrideWeek, overridesUsed = s.overridesUsed, nextId = s.nextId,
+            ruleOverridesUsed = s.ruleOverridesUsed, hadBankReset = s.hadBankReset, installs = s.installs,
             lastApp = s.lastApp, lastSeen = s.lastSeen, gaps = s.gaps,
             feedUse = s.feedUse, feedIntervals = s.feedIntervals, feedSession = s.feedSession,
         )
@@ -210,33 +239,36 @@ object Core {
         pkg = pkg,
         reason = reason,
         opensAgainAt = Gate.opensAgainAt(env, s, pkg, reason, at),
-        overridesLeft = overridesLeft(s, env, at),
-        canOverride = reason != BlockReason.Banned && canOverride(s, env, at),
+        overridesLeft = overridesLeft(s, env, at, Bank.Apps),
+        canOverride = reason != BlockReason.Banned && canOverride(s, env, at, Bank.Apps),
     )
 
     private fun handle(env: Env, s: State, e: Event): Decision = when (e) {
         is Event.Foreground -> foreground(env, s, e.pkg, e.at)
         is Event.Tick -> tick(env, s, e.at)
         is Event.ScreenOff -> Decision(
-            s.copy(session = null, feedSession = null, lastApp = s.session?.let { LastApp(it.pkg, e.at) } ?: s.lastApp),
+            s.copy(session = null, feedSession = null, lastApp = s.session?.let { LastApp(it.pkg, e.at, it.helper) } ?: s.lastApp),
             listOf(Effect.RefreshWidget),
         )
         is Event.PackageAdded -> {
             val banned = s.rules.effective(e.pkg).group == Group.Banned
             val toSort = e.launchable && s.setupDoneAt != null && s.rules.groupOf(e.pkg) == null &&
                 e.pkg != env.self && e.pkg !in env.alwaysAllowed && e.pkg !in s.newApps && !banned
+            val seen = if (known(s, e.pkg)) s else s.copy(installs = s.installs + (e.pkg to e.at))
             when {
                 banned -> Decision(s, listOf(Effect.AskUninstall(e.pkg)))
-                toSort -> Decision(s.copy(newApps = s.newApps + e.pkg), listOf(Effect.NewApp(e.pkg, s.newApps.size + 1)))
-                else -> Decision(s)
+                toSort -> Decision(seen.copy(newApps = s.newApps + e.pkg), listOf(Effect.NewApp(e.pkg, s.newApps.size + 1)))
+                else -> Decision(seen)
             }
         }
-        is Event.PackageRemoved -> Decision(s.copy(newApps = s.newApps - e.pkg))
+        is Event.PackageRemoved -> Decision(
+            s.copy(newApps = s.newApps - e.pkg, installs = if (e.pkg in s.installs) s.installs else s.installs + (e.pkg to 0L)),
+        )
         is Event.NewAppsSorted -> Decision(s.copy(newApps = s.newApps.filterNot { it in e.pkgs }))
         is Event.GuardedPage -> when (val p = e.page) {
             Page.ControlMeSettings ->
                 if (s.rules.guardSettings && !Gate.hasGrant(s, GrantTarget.Settings, e.at)) {
-                    Decision(s, listOf(Effect.Guard(overridesLeft(s, env, e.at), canOverride(s, env, e.at))))
+                    Decision(s, listOf(Effect.Guard(overridesLeft(s, env, e.at, Bank.Rules), canOverride(s, env, e.at, Bank.Rules))))
                 } else Decision(s)
             is Page.StoreListing ->
                 if (s.rules.effective(p.pkg).group == Group.Banned) Decision(s, listOf(blockEffect(env, s, p.pkg, BlockReason.Banned, e.at)))
@@ -269,8 +301,18 @@ object Core {
         // Opening another app ends the feed, even if the notice that it's gone hasn't come yet.
         val s = if (s0.feedSession != null && pkg !in s0.feedSession.feed.packages) s0.copy(feedSession = null) else s0
         val cur = s.session
-        if (cur?.pkg == pkg) return tick(env, s, at)
-        val lastApp = cur?.let { LastApp(it.pkg, at) } ?: s.lastApp
+        if (cur != null && pkg == (cur.helper ?: cur.pkg)) return tick(env, s, at)
+        // Back from a helper, like a file picker. This isn't a new open.
+        if (cur?.pkg == pkg) return tick(env, s.copy(session = cur.copy(helper = null)), at)
+        if (Helpers.canHelp(env, s, pkg, at)) {
+            // The app in front opened a helper. Going home first ends the session, so then this doesn't apply.
+            if (cur != null) return tick(env, s.copy(session = cur.copy(helper = pkg)), at)
+            // The screen was off, and the helper is still open.
+            s.lastApp?.takeIf { it.helper == pkg }?.let {
+                return tick(env, s.copy(session = Session(it.pkg, at, at, helper = pkg)), at)
+            }
+        }
+        val lastApp = cur?.let { LastApp(it.pkg, at) } ?: s.lastApp?.copy(helper = null)
         val returning = s.lastApp?.let { it.pkg == pkg && at - it.leftAt <= GRACE_MS } == true
         val newOpen = !returning
         val left = s.copy(session = null, lastApp = lastApp)
@@ -299,6 +341,18 @@ object Core {
         }
     }
 
+    /** Whether to close what's on screen now. A helper follows the rules of the app that opened it. */
+    private fun blockNow(env: Env, s: State, cur: Session, at: Long): Effect.Block? {
+        val helper = cur.helper
+        if (helper != null) {
+            Helpers.ownBlock(env, s, helper, at)?.let { return blockEffect(env, s, helper, it, at) }
+            // Never cover Android's own screens. ControlMe checks again when you go back to the app.
+            if (helper in env.alwaysAllowed) return null
+        }
+        val v = Gate.check(env, s, cur.pkg, at, newOpen = false)
+        return if (v is Verdict.Block) blockEffect(env, s, cur.pkg, v.reason, at) else null
+    }
+
     private fun tick(env: Env, s0: State, at: Long): Decision {
         var s = s0
         val fx = mutableListOf<Effect>()
@@ -319,12 +373,12 @@ object Core {
             }
         }
         s.session?.let { cur ->
-            when (val v = Gate.check(env, s, cur.pkg, at, newOpen = false)) {
-                is Verdict.Block -> {
-                    fx += blockEffect(env, s, cur.pkg, v.reason, at)
+            when (val block = blockNow(env, s, cur, at)) {
+                is Effect.Block -> {
+                    fx += block
                     s = s.copy(session = null, lastApp = null)
                 }
-                else -> {
+                null -> {
                     val r = s.rules.effective(cur.pkg)
                     val every = (if (r.group == Group.Controlled) r.breakReminderMin else null)
                         ?: if (Usage.counts(s.rules, env, cur.pkg)) s.rules.breakReminderMin else null
@@ -340,9 +394,12 @@ object Core {
     }
 
     private fun override(env: Env, s0: State, e: Event.OverrideEarned): Decision {
-        val left = overridesLeft(s0, env, e.at)
-        if (left == 0) return Decision(s0, listOf(Effect.NoOverridesLeft))
-        val s = s0.copy(overridesUsed = s0.overridesUsed + 1)
+        val bank = e.target.bank
+        if (overridesLeft(s0, env, e.at, bank) == 0) return Decision(s0, listOf(Effect.NoOverridesLeft(bank)))
+        val s = when (bank) {
+            Bank.Apps -> s0.copy(overridesUsed = s0.overridesUsed + 1)
+            Bank.Rules -> s0.copy(ruleOverridesUsed = s0.ruleOverridesUsed + 1)
+        }
         val until = e.at + e.minutes.coerceIn(1, 24 * 60) * Time.MINUTE
         return when (val t = e.target) {
             is OverrideTarget.App -> Decision(
@@ -367,7 +424,7 @@ object Core {
         val next = Strictness.apply(s.rules, e.edit)
         val others = s.pending.filterNot { it.edit.key == e.edit.key }
         // A reset also undoes setup, which turns every change instant, so it always counts as looser.
-        val dir = if (e.edit is Edit.ResetAll) Dir.Looser else Strictness.compare(s.rules, next, today, s.plans)
+        val dir = if (e.edit is Edit.ResetAll) Dir.Looser else Strictness.compare(s.rules, next, today, s.plans, ignore = appsInGrace(s, e.at))
         val delay = s.rules.loosenDelayMin * Time.MINUTE
         val out = if (dir != Dir.Looser || delay <= 0 || changesStartNow(s, e.at)) {
             applyNow(s, e.edit).copy(pending = others)

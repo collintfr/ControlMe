@@ -10,6 +10,8 @@ object WindowMapper {
     fun foreground(eventType: Int, pkg: String?, className: String?, keyboards: Set<String>): String? {
         if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return null
         if (pkg.isNullOrEmpty()) return null
+        // On some phones the recent apps screen is part of system UI. It does replace the app.
+        if (pkg in overlays && className?.contains("Recents") == true) return pkg
         if (pkg in overlays || pkg in keyboards) return null
         if (className != null && (className.startsWith("android.widget.Toast") || className == "android.inputmethodservice.SoftInputWindow")) return null
         return pkg

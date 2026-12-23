@@ -28,13 +28,22 @@ object GuardPatterns {
     )
 
     /**
+     * The [dangerWords] that are also titles of lists of apps, like the Accessibility page. A list with a new app
+     * on it stays open, so you can give that app its permissions. ControlMe's own page is still guarded.
+     */
+    val listWords = setOf("accessibility", "device admin", "battery", "usage access", "permissions")
+
+    /**
      * Returns the guarded page, if any. [texts] are the visible texts on the window. [appName] is "ControlMe".
      * [bannedLabels] maps the names of banned apps to their packages.
+     * [newLabels] are the names of apps in their new app grace period.
      */
-    fun classify(windowPkg: String, texts: List<String>, appName: String, bannedLabels: Map<String, String>): Page? {
+    fun classify(windowPkg: String, texts: List<String>, appName: String, bannedLabels: Map<String, String>, newLabels: Set<String> = emptySet()): Page? {
         val lower = texts.map { it.lowercase() }
         val mentionsUs = lower.any { appName.lowercase() in it }
-        if (windowPkg in settingsPackages && mentionsUs && lower.any { t -> dangerWords.any { it in t } }) {
+        val danger = dangerWords.filter { w -> lower.any { w in it } }
+        val listWithNewApp = newLabels.any { it.lowercase() in lower } && danger.all { it in listWords }
+        if (windowPkg in settingsPackages && mentionsUs && danger.isNotEmpty() && !listWithNewApp) {
             return Page.ControlMeSettings
         }
         if (windowPkg in installerPackages && mentionsUs && lower.any { "uninstall" in it }) {

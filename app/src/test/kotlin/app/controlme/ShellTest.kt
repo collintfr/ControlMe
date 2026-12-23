@@ -26,9 +26,31 @@ class ShellTest {
         val t = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         assertEquals("com.reddit", WindowMapper.foreground(t, "com.reddit", "MainActivity", emptySet()))
         assertNull(WindowMapper.foreground(t, "com.android.systemui", "Shade", emptySet()))
+        assertEquals("com.android.systemui", WindowMapper.foreground(t, "com.android.systemui", "com.android.systemui.recents.RecentsActivity", emptySet()))
         assertNull(WindowMapper.foreground(t, "com.kbd", "Keyboard", setOf("com.kbd")))
         assertNull(WindowMapper.foreground(t, "com.reddit", "android.widget.Toast\$TN", emptySet()))
         assertNull(WindowMapper.foreground(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, "com.reddit", null, emptySet()))
+    }
+
+    /** The picker often has no icon, so ControlMe must ask Android for it by what it does. */
+    @Test fun thePhonesFilePickerIsNeverBlocked() {
+        val picker = android.content.pm.ResolveInfo().apply {
+            activityInfo = android.content.pm.ActivityInfo().apply {
+                packageName = "com.maker.picker"; name = "Pick"
+                applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = "com.maker.picker"; flags = android.content.pm.ApplicationInfo.FLAG_SYSTEM }
+            }
+        }
+        val pm = org.robolectric.Shadows.shadowOf(ctx.packageManager)
+        pm.installPackage(android.content.pm.PackageInfo().apply { packageName = "com.maker.picker"; applicationInfo = picker.activityInfo.applicationInfo })
+        pm.addResolveInfoForIntent(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE), picker)
+        val env = app.controlme.engine.AppCatalog(ctx).env()
+        for (p in listOf("com.maker.picker", "com.google.android.documentsui")) {
+            assertEquals(true, p in env.alwaysAllowed)
+            assertEquals(true, p in env.helpers)
+        }
+        // Files by Google helps other apps, but follows the rules you set for it.
+        assertEquals(false, "com.google.android.apps.nbu.files" in env.alwaysAllowed)
+        assertEquals(true, "com.google.android.apps.nbu.files" in env.helpers)
     }
 
     @Test fun stateSavesAndLoads() {
