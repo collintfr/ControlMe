@@ -302,7 +302,7 @@ object Copy {
         val h = minuteOfDay / 60
         val m = minuteOfDay % 60
         val h12 = if (h % 12 == 0) 12 else h % 12
-        return "%d:%02d %s".format(h12, m, if (h < 12) "AM" else "PM")
+        return "%d:%02d %s".format(Locale.US, h12, m, if (h < 12) "AM" else "PM")
     }
 
     val dayLetters = listOf("M", "T", "W", "T", "F", "S", "S")
