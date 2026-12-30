@@ -49,7 +49,7 @@ fun LockdownScreen(back: () -> Unit) {
         CardBox { ReminderRow(lockdown.remindBeforeMin) { set(lockdown.copy(remindBeforeMin = it)) } }
 
         SectionLabel(Copy.APPS_THAT_STILL_OPEN)
-        val essential = rules.apps.filterValues { it.group == Group.Essential }.keys.sortedBy(context.catalog::label)
+        val essential = rules.appsTreatedAs(Group.Essential).sortedBy(context.catalog::label)
         CardBox {
             if (essential.isEmpty()) Text(Copy.NO_ESSENTIAL_APPS_YET_YOUR, color = Palette.Muted, modifier = Modifier.padding(16.dp))
             Divided(essential) { AppName(it, Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) }
@@ -62,7 +62,7 @@ fun LockdownScreen(back: () -> Unit) {
 
     if (editTimes) WindowDialog(Copy.LOCKDOWN_TIMES, lockdown.window, { editTimes = false }) { set(lockdown.copy(window = it)) }
     if (adding) {
-        val choices = rememberApps().map { it.pkg }.filter { rules.app(it).group != Group.Essential }
+        val choices = rememberApps().map { it.pkg }.filter { rules.effective(it).group != Group.Essential }
         AddEssentialDialog(choices, { adding = false }) { context.edit(Edit.SetApp(it, AppRules(group = Group.Essential))) }
     }
 }
