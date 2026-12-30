@@ -10,6 +10,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import app.controlme.engine.startNewTask
 import app.controlme.ui.theme.ControlMeTheme
 import app.controlme.ui.theme.Palette
 
@@ -42,7 +44,7 @@ class CoverActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         request = read(intent)
-        if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) shownAt = System.currentTimeMillis()
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) shownAt = System.currentTimeMillis()
     }
 
     private fun read(i: Intent): CoverRequest? = i.getStringExtra(EXTRA)?.let { runCatching { CoverRequest.fromJson(it) }.getOrNull() }
@@ -50,7 +52,7 @@ class CoverActivity : ComponentActivity() {
     /** Close: go to the home screen, so the blocked app stays out of view. */
     private fun leave(r: CoverRequest) {
         if (r !is CoverRequest.Earn) {
-            startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            startNewTask(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
         }
         finish()
     }

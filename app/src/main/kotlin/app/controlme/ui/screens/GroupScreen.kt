@@ -4,8 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -13,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import app.controlme.catalog
 import app.controlme.core.*
 import app.controlme.engine.AppInfo
 import app.controlme.ui.*
@@ -39,7 +36,7 @@ fun GroupScreen(id: String, back: () -> Unit, avg: Map<String, Long> = emptyMap(
     var deleting by remember { mutableStateOf(false) }
     val groupAvg = Clusters.groupAvgMs(g, avg)
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+    ScrollingScreen {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 ScreenTitle(g.name, Copy.appCount(g.apps.size) + if (groupAvg > 0) " · ${Copy.perDay(groupAvg)}" else "", onBack = back)
@@ -51,67 +48,52 @@ fun GroupScreen(id: String, back: () -> Unit, avg: Map<String, Long> = emptyMap(
         if (g.rules.group == Group.Controlled) {
             SectionLabel(Copy.HOW_THE_LIMIT_WORKS)
             CardBox {
-                ModeRow(Copy.SHARED, Copy.SHARED_HELP, g.mode == GroupMode.Shared) { set(g.copy(mode = GroupMode.Shared)) }
+                RadioRow(Copy.SHARED, Copy.SHARED_HELP, g.mode == GroupMode.Shared) { set(g.copy(mode = GroupMode.Shared)) }
                 LineDivider()
-                ModeRow(Copy.EACH_APP, Copy.EACH_APP_HELP, g.mode == GroupMode.EachApp) { set(g.copy(mode = GroupMode.EachApp)) }
+                RadioRow(Copy.EACH_APP, Copy.EACH_APP_HELP, g.mode == GroupMode.EachApp) { set(g.copy(mode = GroupMode.EachApp)) }
             }
         }
 
         SectionLabel(Copy.APPS_IN_GROUP)
         CardBox {
-            val members = apps.filter { it.pkg in g.apps } + g.apps.filter { p -> apps.none { it.pkg == p } }.map { AppInfo(it, it) }
+            // Apps in the group may not be installed, but they still belong on the list.
+            val members = apps.filter { it.pkg in g.apps } + (g.apps - apps.map { it.pkg }.toSet()).map { AppInfo(it, it) }
             if (members.isEmpty()) Text(Copy.NO_APPS_IN_GROUP, color = Palette.Muted, modifier = Modifier.padding(16.dp))
-            members.forEachIndexed { i, a ->
-                if (i > 0) LineDivider()
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AppIcon(a.pkg)
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text(a.label, fontWeight = FontWeight.SemiBold)
-                        val sub = listOfNotNull(
-                            avg[a.pkg]?.takeIf { it > 0 }?.let { Copy.perDay(it) },
-                            Copy.HAS_OWN_RULES.takeIf { state.rules.app(a.pkg).group != Group.Normal },
-                        )
-                        if (sub.isNotEmpty()) Text(sub.joinToString(" · "), color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
-                    }
-                    TextButton({ set(g.copy(apps = g.apps - a.pkg)) }) { Text(Copy.REMOVE, color = Palette.Muted) }
-                }
+            Divided(members) { app ->
+                MemberRow(app, avg[app.pkg], ownRules = state.rules.app(app.pkg).group != Group.Normal) { set(g.copy(apps = g.apps - app.pkg)) }
             }
             LineDivider()
             TextButton({ adding = true }, Modifier.padding(horizontal = 8.dp)) { Text(Copy.ADD_APPS) }
         }
 
-        val mine = state.pending.filter { it.edit.key == "group:$id" }
-        if (mine.isNotEmpty()) { Spacer(Modifier.height(12.dp)); PendingCards(mine) }
-        Spacer(Modifier.height(12.dp))
+        WaitingChanges(state) { it.key == "group:$id" }
+        Gap()
         WaitNote(state)
         TextButton({ deleting = true }, Modifier.padding(top = 8.dp)) { Text(Copy.DELETE_GROUP, color = Palette.Muted) }
-        Spacer(Modifier.height(24.dp))
     }
 
-    if (renaming) RenameDialog(g.name, { renaming = false }) { set(g.copy(name = it)); renaming = false }
-    if (adding) AddAppsDialog(apps, state.rules, id, { adding = false }) {
-        set(g.copy(apps = g.apps + it)); adding = false
+    if (renaming) RenameDialog(g.name, { renaming = false }) { set(g.copy(name = it)) }
+    if (adding) AddAppsDialog(apps, state.rules, id, { adding = false }) { set(g.copy(apps = g.apps + it)) }
+    if (deleting) ConfirmDialog(Copy.DELETE_GROUP_TITLE, Copy.DELETE_GROUP_BODY, Copy.DELETE, onDismiss = { deleting = false }) {
+        context.edit(Edit.SetGroup(id, null))
+        back()
     }
-    if (deleting) AlertDialog(
-        onDismissRequest = { deleting = false },
-        title = { Text(Copy.DELETE_GROUP_TITLE) },
-        text = { Text(Copy.DELETE_GROUP_BODY) },
-        confirmButton = { TextButton({ context.edit(Edit.SetGroup(id, null)); deleting = false; back() }) { Text(Copy.DELETE) } },
-        dismissButton = { TextButton({ deleting = false }) { Text(Copy.CANCEL) } },
-    )
 }
 
 @Composable
-private fun ModeRow(title: String, help: String, selected: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        RadioButton(selected, onClick)
-        Column(Modifier.padding(start = 4.dp)) {
-            Text(title, fontWeight = FontWeight.SemiBold)
-            Text(help, color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
+private fun MemberRow(app: AppInfo, avgMs: Long?, ownRules: Boolean, onRemove: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        AppIcon(app.pkg)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(app.label, fontWeight = FontWeight.SemiBold)
+            val sub = listOfNotNull(avgMs?.takeIf { it > 0 }?.let(Copy::perDay), Copy.HAS_OWN_RULES.takeIf { ownRules })
+            if (sub.isNotEmpty()) Hint(sub.joinToString(" · "))
         }
+        TextButton(onRemove) { Text(Copy.REMOVE, color = Palette.Muted) }
     }
 }
 
+/** Asks for a group's name. */
 @Composable
 fun RenameDialog(name: String, onDismiss: () -> Unit, title: String = Copy.RENAME, onSet: (String) -> Unit) {
     var text by remember { mutableStateOf(name) }
@@ -119,7 +101,7 @@ fun RenameDialog(name: String, onDismiss: () -> Unit, title: String = Copy.RENAM
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { OutlinedTextField(text, { text = it }, label = { Text(Copy.GROUP_NAME) }, singleLine = true) },
-        confirmButton = { TextButton({ onSet(text.trim()) }, enabled = text.isNotBlank()) { Text(Copy.SAVE) } },
+        confirmButton = { TextButton({ onDismiss(); onSet(text.trim()) }, enabled = text.isNotBlank()) { Text(Copy.SAVE) } },
         dismissButton = { TextButton(onDismiss) { Text(Copy.CANCEL) } },
     )
 }
@@ -129,48 +111,41 @@ fun RenameDialog(name: String, onDismiss: () -> Unit, title: String = Copy.RENAM
  * picking one moves it, and the dialog says so.
  */
 @Composable
-fun AddAppsDialog(apps: List<AppInfo>, rules: Rules, groupId: String, onDismiss: () -> Unit, onAdd: (Set<String>) -> Unit) {
-    var chosen by remember { mutableStateOf(setOf<String>()) }
+private fun AddAppsDialog(apps: List<AppInfo>, rules: Rules, groupId: String, onDismiss: () -> Unit, onAdd: (Set<String>) -> Unit) {
+    var chosen by remember { mutableStateOf(emptySet<String>()) }
     var query by remember { mutableStateOf("") }
     var others by remember { mutableStateOf(false) }
-    val byPkg = apps.associateBy { it.pkg }
-    val shown = rules.addChoices(apps.map { it.pkg }, groupId, others).mapNotNull { byPkg[it] }
-        .filter { query.isBlank() || it.label.contains(query.trim(), ignoreCase = true) }
-    val moving = chosen.count { rules.groupOf(it)?.first.let { g -> g != null && g != groupId } }
+    val choices = rules.addChoices(apps.map { it.pkg }, groupId, others).toSet()
+    val shown = apps.filter { it.pkg in choices }.matching(query)
+    val moving = chosen.count { rules.groupOf(it) != null }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(Copy.ADD_APPS.removePrefix("+ ")) },
         text = {
             Column {
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text(Copy.SEARCH) }, singleLine = true)
-                Row(Modifier.fillMaxWidth().clickable { others = !others }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(others, { others = it })
-                    Text(Copy.SHOW_APPS_IN_OTHER_GROUPS, style = MaterialTheme.typography.bodyMedium)
-                }
-                if (shown.isEmpty()) {
-                    Text(if (query.isBlank()) Copy.NO_APPS_TO_ADD else Copy.NO_MATCHES, color = Palette.Muted,
-                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 12.dp))
-                }
+                CheckRow(Copy.SHOW_APPS_IN_OTHER_GROUPS, others, Modifier.padding(vertical = 4.dp)) { others = it }
+                if (shown.isEmpty()) Hint(if (query.isBlank()) Copy.NO_APPS_TO_ADD else Copy.NO_MATCHES, Modifier.padding(vertical = 12.dp))
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(shown, key = { it.pkg }) { a ->
-                        val on = a.pkg in chosen
-                        val from = rules.groupOf(a.pkg)?.second?.name
-                        Row(Modifier.fillMaxWidth().clickable { chosen = if (on) chosen - a.pkg else chosen + a.pkg }.padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(on, { chosen = if (on) chosen - a.pkg else chosen + a.pkg })
+                        val toggle = { chosen = chosen.toggle(a.pkg) }
+                        Row(Modifier.fillMaxWidth().clickable(onClick = toggle).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(a.pkg in chosen, { toggle() })
                             AppIcon(a.pkg, 28.dp)
                             Column(Modifier.padding(start = 8.dp)) {
                                 Text(a.label)
-                                if (from != null) Text(Copy.movesFrom(from), color = Palette.Warn, style = MaterialTheme.typography.bodySmall)
+                                rules.groupOf(a.pkg)?.let { (_, from) -> Hint(Copy.movesFrom(from.name), color = Palette.Warn) }
                             }
                         }
                     }
                 }
-                if (moving > 0) Text(Copy.willMove(moving), color = Palette.Warn, style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 8.dp))
+                if (moving > 0) Hint(Copy.willMove(moving), Modifier.padding(top = 8.dp), Palette.Warn)
             }
         },
-        confirmButton = { TextButton({ onAdd(chosen) }, enabled = chosen.isNotEmpty()) { Text(Copy.ADD) } },
+        confirmButton = { TextButton({ onDismiss(); onAdd(chosen) }, enabled = chosen.isNotEmpty()) { Text(Copy.ADD) } },
         dismissButton = { TextButton(onDismiss) { Text(Copy.CANCEL) } },
     )
 }
+
+/** The apps whose name contains [query]. */
+fun List<AppInfo>.matching(query: String) = filter { it.label.contains(query.trim(), ignoreCase = true) }

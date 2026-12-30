@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.*
 import app.controlme.core.Copy
 import app.controlme.core.UpdateDecision
+import app.controlme.engine.Notice
 import app.controlme.engine.Notifications
 import app.controlme.update.Updater
 import java.util.concurrent.TimeUnit
@@ -13,8 +14,7 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
     override suspend fun doWork(): Result {
         val d = Updater.check()
         if (d is UpdateDecision.Available) {
-            Notifications.show(applicationContext, Notifications.ID_UPDATE, Notifications.UPDATES,
-                Copy.updateReady(d.version.toString()), Copy.OPEN_CONTROLME_AND_GO_TO)
+            Notifications.show(applicationContext, Notice.Update, Copy.updateReady(d.version), Copy.OPEN_CONTROLME_AND_GO_TO)
         }
         return Result.success()
     }

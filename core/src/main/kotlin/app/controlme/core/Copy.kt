@@ -1,17 +1,24 @@
 package app.controlme.core
 
-import java.time.Instant
+import java.time.DayOfWeek
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Every word the user sees. Follow the plain language rules in AGENTS.md:
  * talk to "you", use active voice, short sentences, and common words.
  */
 object Copy {
-    private val timeFmt = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
-    private val dayFmt = DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.US)
+    private fun format(pattern: String) = DateTimeFormatter.ofPattern(pattern, Locale.US)
+    private val time = format("h:mm a")
+    private val fullDate = format("EEEE, MMM d")
+    private val shortDate = format("MMM d")
+    private val numericDate = format("M/d")
+    private val weekday = format("EEEE")
 
     /** 102 minutes -> "1h 42m". 60 -> "1h". 48 -> "48m". */
     fun minutes(min: Long): String {
@@ -24,15 +31,17 @@ object Copy {
         }
     }
 
+    fun minutes(min: Int): String = minutes(min.toLong())
+    fun aDay(min: Int) = "${minutes(min)} a day"
     fun duration(ms: Long): String = minutes(ms / Time.MINUTE)
-    fun clock(at: Long, zone: ZoneId): String = timeFmt.format(Instant.ofEpochMilli(at).atZone(zone))
-    fun date(day: Int): String = dayFmt.format(java.time.LocalDate.ofEpochDay(day.toLong()))
+    fun clock(at: Long, zone: ZoneId): String = time.format(Time.zoned(at, zone))
+    fun date(day: Int): String = fullDate.format(Time.date(day))
 
     // Today
-    fun usedOf(usedMs: Long, limitMin: Int?) = if (limitMin == null) "used today" else "of ${minutes(limitMin.toLong())}"
+    fun usedOf(limitMin: Int?) = if (limitMin == null) "used today" else "of ${minutes(limitMin)}"
     fun left(ms: Long) = "${duration(ms)} left"
-    fun nextStep(day: Int, min: Int) = "Your limit drops to ${minutes(min.toLong())} on ${date(day)}."
-    fun nextStepAtMost(day: Int, min: Int) = "Your limit drops to ${minutes(min.toLong())} or less on ${date(day)}."
+    /** With [pace], the limit isn't certain yet: it can drop further. */
+    fun nextStep(day: Int, min: Int, pace: Boolean) = "Your limit drops to ${minutes(min)}${if (pace) " or less" else ""} on ${date(day)}."
     fun lockdownStarts(at: Long, zone: ZoneId) = "Sleep lockdown starts at ${clock(at, zone)}"
     fun lockdownUntil(at: Long, zone: ZoneId) = "Only essential apps open until ${clock(at, zone)}."
     fun overridesLeft(left: Int?, budget: Int?) =
@@ -91,17 +100,17 @@ object Copy {
     fun partCardTitle(f: Feed) = "Block ${feedName(f)}"
     fun partCardSub(f: Feed, r: FeedRules) = if (r.active) feedSummary(r, f).replaceFirstChar { it.uppercase() } else "Close this part, and keep the rest of the app"
     fun ruleCount(n: Int) = if (n == 1) "1 set" else "$n set"
-    fun openFeedFor(f: Feed, minutes: Int) = "Open ${feedName(f)} for ${minutes(minutes.toLong())}"
+    fun openFeedFor(f: Feed, minutes: Int) = "Open ${feedName(f)} for ${minutes(minutes)}"
     fun feedToday(ms: Long) = "${duration(ms)} today"
-    fun feedInterval(i: FeedInterval) = "${minutes(i.allowMin.toLong())} in every ${minutes(i.everyMin.toLong())}"
+    fun feedInterval(i: FeedInterval) = "${minutes(i.allowMin)} in every ${minutes(i.everyMin)}"
     /** The mark on apps that have a feed: what's set, or that you can block it. */
     fun feedMark(f: Feed, r: FeedRules) = if (r.active) "${feedName(f)}: ${feedSummary(r, f)}" else "You can block ${feedName(f)}"
     fun feedSummary(r: FeedRules, f: Feed?): String {
         if (!r.active) return "no rules"
         val parts = if (r.blocked) listOf("blocked") else listOfNotNull(
-            r.dailyLimitMin?.let { "${minutes(it.toLong())} a day" },
+            r.dailyLimitMin?.let { aDay(it) },
             r.interval?.let { feedInterval(it) },
-            r.blockedTimes.takeIf { it.isNotEmpty() }?.let { w -> "closed " + w.joinToString { span(it.start, it.end) } },
+            r.blockedTimes.takeIf { it.isNotEmpty() }?.let { w -> "closed " + w.joinToString(transform = ::span) },
         )
         return (parts + listOfNotNull(if (r.includeStories && (f == null || f.hasStories)) "with Stories" else null)).joinToString(", ")
     }
@@ -114,8 +123,8 @@ object Copy {
         return when (b.reason) {
             FeedBlockReason.Blocked -> "You chose to block this."
             FeedBlockReason.BlockedTime -> "This is a blocked time.$again"
-            FeedBlockReason.DailyLimit -> "You've used your ${minutes((b.rules.dailyLimitMin ?: 0).toLong())} today.$again"
-            FeedBlockReason.Interval -> "You've used your ${minutes((b.rules.interval?.allowMin ?: 0).toLong())}.$again"
+            FeedBlockReason.DailyLimit -> "You've used your ${minutes(b.rules.dailyLimitMin ?: 0)} today.$again"
+            FeedBlockReason.Interval -> "You've used your ${minutes(b.rules.interval?.allowMin ?: 0)}.$again"
         }
     }
 
@@ -131,7 +140,7 @@ object Copy {
     const val SEE_TRENDS = "See trends"
     fun trendChange(c: Compared): String {
         val d = c.changeMs ?: return "Average for the last 7 days. ControlMe can compare weeks after about 2 weeks of use."
-        val m = kotlin.math.abs(d) / Time.MINUTE
+        val m = abs(d) / Time.MINUTE
         return when {
             m == 0L -> "Average for the last 7 days. About the same as the week before."
             d < 0 -> "Average for the last 7 days. Down ${minutes(m)} a day from the week before."
@@ -146,12 +155,12 @@ object Copy {
             else -> "${date(p.day)}: ${used ?: "no record"}"
         }
     }
-    fun trendLimit(min: Int) = "Limit: ${minutes(min.toLong())} a day"
+    fun trendLimit(min: Int) = "Limit: ${aDay(min)}"
     fun trendTick(day: Int, weeks: Boolean): String =
-        if (weeks) java.time.LocalDate.ofEpochDay(day.toLong()).let { "${it.monthValue}/${it.dayOfMonth}" } else dayNames[Time.dow(day) - 1].take(1)
-    fun shortDate(day: Int): String = java.time.LocalDate.ofEpochDay(day.toLong()).format(java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.US))
+        if (weeks) numericDate.format(Time.date(day)) else dayLetters[Time.dow(day) - 1]
+    fun shortDate(day: Int): String = shortDate.format(Time.date(day))
     fun appWas(a: AppChange) = "${duration(a.nowMs)} a day, was ${duration(a.beforeMs)}"
-    fun changeShort(ms: Long): String = (if (ms < 0) "↓ " else "↑ ") + duration(kotlin.math.abs(ms))
+    fun changeShort(ms: Long): String = (if (ms < 0) "↓ " else "↑ ") + duration(abs(ms))
 
     // Breather
     const val BREATHE_TITLE = "Take a breath."
@@ -166,27 +175,29 @@ object Copy {
     fun openIn(app: String, sec: Int) = if (sec > 0) "Open $app in $sec seconds" else "Open $app"
 
     // Blocks
+    private fun allowed(limitMin: Int?) = limitMin?.let(::minutes) ?: "time"
     fun blockTitle(reason: BlockReason, app: String, limitMin: Int?, group: String? = null): String = when (reason) {
         BlockReason.Banned -> "You banned $app."
         BlockReason.Lockdown -> "Sleep lockdown is on."
         BlockReason.OutsideAllowedTimes -> "$app is closed right now."
         BlockReason.OpensUsedUp -> "You've opened $app as many times as you planned today."
         BlockReason.NeedsOverride -> "Earn an override to open $app."
-        BlockReason.AppLimit -> "You've used your ${limitMin?.let { minutes(it.toLong()) } ?: "time"} on $app."
-        BlockReason.DailyTotal -> "You've used your ${limitMin?.let { minutes(it.toLong()) } ?: "time"} for today."
-        BlockReason.GroupLimit -> "You've used your ${limitMin?.let { minutes(it.toLong()) } ?: "time"} on ${group ?: app}."
+        BlockReason.AppLimit -> "You've used your ${allowed(limitMin)} on $app."
+        BlockReason.DailyTotal -> "You've used your ${allowed(limitMin)} for today."
+        BlockReason.GroupLimit -> "You've used your ${allowed(limitMin)} on ${group ?: app}."
     }
 
     fun blockBody(reason: BlockReason, opensAgainAt: Long?, zone: ZoneId): String {
         val again = opensAgainAt?.let { clock(it, zone) }
+        val tomorrow = again ?: hm(0)
         return when (reason) {
             BlockReason.Banned -> "ControlMe won't open it. Uninstall it to clear it off your phone."
             BlockReason.Lockdown -> if (again != null) "Only essential apps open until $again." else "Only essential apps open now."
             BlockReason.OutsideAllowedTimes -> if (again != null) "It opens again at $again." else "It opens again at its next allowed time."
-            BlockReason.OpensUsedUp, BlockReason.AppLimit -> "It opens again at ${again ?: "12:00 AM"}."
+            BlockReason.OpensUsedUp, BlockReason.AppLimit -> "It opens again at $tomorrow."
             BlockReason.NeedsOverride -> "You chose to earn every open of this app."
-            BlockReason.DailyTotal -> "Apps that count toward your total are paused until ${again ?: "12:00 AM"}. Other apps still work."
-            BlockReason.GroupLimit -> "The apps in this group share one limit. They open again at ${again ?: "12:00 AM"}."
+            BlockReason.DailyTotal -> "Apps that count toward your total are paused until $tomorrow. Other apps still work."
+            BlockReason.GroupLimit -> "The apps in this group share one limit. They open again at $tomorrow."
         }
     }
 
@@ -232,29 +243,26 @@ object Copy {
     const val CHALLENGE_DONE = "Challenge done."
     const val OTHER = "Other"
     const val SETTINGS_WHAT = "ControlMe's settings"
-    fun endLockdownFor(min: Int) = "End lockdown for ${minutes(min.toLong())}"
-    fun openSettingsFor(min: Int) = "Open settings for ${minutes(min.toLong())}"
+    fun endLockdownFor(min: Int) = "End lockdown for ${minutes(min)}"
+    fun openSettingsFor(min: Int) = "Open settings for ${minutes(min)}"
 
     // Lockdown
     const val LOCKDOWN_ON = "Sleep lockdown is on"
     fun lockdownEnds(endsAt: Long, now: Long, zone: ZoneId) = "Ends at ${clock(endsAt, zone)} · ${duration(endsAt - now)} left"
-    const val STILL_OPEN = "These apps still open"
     const val EMERGENCY = "Emergency calls always work."
     const val END_EARLY = "End lockdown early"
-    const val END_EARLY_NOTE = "Ending early takes an override."
     fun lockdownSoon(at: Long, zone: ZoneId) = "Sleep lockdown starts at ${clock(at, zone)}. Start winding down."
     fun lockdownStarted(endsAt: Long, zone: ZoneId) = "Sleep lockdown is on until ${clock(endsAt, zone)}. Only essential apps open."
 
     // Break reminders
-    fun breakReminder(app: String, min: Int) = "You've been on $app for ${minutes(min.toLong())}. Time for a break?"
+    fun breakReminder(app: String, min: Int) = "You've been on $app for ${minutes(min)}. Time for a break?"
 
     // Rules and changes
-    const val LOOSER_WAIT = "Looser rules start in 24 hours. Stricter rules start right away."
-    fun looserWait(min: Int) = "Looser rules start in ${minutes(min.toLong())}. Stricter rules start right away."
+    fun looserWait(min: Int) = "Looser rules start in ${minutes(min)}. Stricter rules start right away."
     const val WAITING = "Waiting to start"
-    fun startsAt(at: Long, zone: ZoneId) = "Starts ${dayFmtShort(at, zone)} at ${clock(at, zone)}."
+    fun startsAt(at: Long, zone: ZoneId) = "Starts ${dayAndTime(at, zone)}."
     const val START_NOW = "Start now with an override"
-    private fun dayFmtShort(at: Long, zone: ZoneId) = DateTimeFormatter.ofPattern("EEEE", Locale.US).format(Instant.ofEpochMilli(at).atZone(zone))
+    private fun dayAndTime(at: Long, zone: ZoneId) = "${weekday.format(Time.zoned(at, zone))} at ${clock(at, zone)}"
 
     /** One line about a waiting change, like "YouTube: new rules". */
     fun describe(e: Edit, label: (String) -> String): String = when (e) {
@@ -265,13 +273,13 @@ object Copy {
             Group.NotCounted -> "stop counting"
             Group.Essential -> "make essential"
         }
-        is Edit.SetDailyTotal -> "Daily total: " + (e.minutes?.let { minutes(it.toLong()) } ?: "no limit")
+        is Edit.SetDailyTotal -> "Daily total: " + (e.minutes?.let { minutes(it) } ?: "no limit")
         is Edit.SetTotalPlan -> if (e.plan == null) "Stop the step-down plan" else "New step-down plan"
         is Edit.SetAppPlan -> "${label(e.pkg)}: " + if (e.plan == null) "stop the step-down plan" else "new step-down plan"
         is Edit.SetLockdown -> if (e.lockdown.enabled) "New sleep lockdown times" else "Turn off sleep lockdown"
         is Edit.SetOverrides -> "New override settings"
-        is Edit.SetBreakReminder -> "Break reminder: " + (e.minutes?.let { "every ${minutes(it.toLong())}" } ?: "off")
-        is Edit.SetLoosenDelay -> "Wait for looser rules: ${minutes(e.minutes.toLong())}"
+        is Edit.SetBreakReminder -> "Break reminder: " + (e.minutes?.let { "every ${minutes(it)}" } ?: "off")
+        is Edit.SetLoosenDelay -> "Wait for looser rules: ${minutes(e.minutes)}"
         is Edit.SetGrace -> if (e.on) "Turn on the grace period" else "Turn off the grace period"
         is Edit.SetGroup -> e.group?.let { "${it.name}: new rules" } ?: "Remove a group"
         is Edit.ResetAll -> "Reset ControlMe and start setup again"
@@ -287,26 +295,21 @@ object Copy {
         Group.NotCounted -> "Doesn't count toward your total"
         Group.Essential -> "Always opens, even in lockdown"
         Group.Controlled -> buildList {
-            r.dailyLimitMin?.let { add("${minutes(it.toLong())} a day" + if (plan) ", stepping down" else "") }
+            r.dailyLimitMin?.let { add(aDay(it) + if (plan) ", stepping down" else "") }
             r.breatherSec?.let { add("Wait ${it}s before opening") }
             if (r.allowedTimes.isNotEmpty()) add("Only " + r.allowedTimes.joinToString { "${hm(it.start)}–${hm(it.end)}" })
             r.maxOpensPerDay?.let { add("Up to $it opens a day") }
             if (r.overrideEveryOpen) add("Earn every open with an override")
-            r.breakReminderMin?.let { add("Break every ${minutes(it.toLong())}") }
+            r.breakReminderMin?.let { add("Break every ${minutes(it)}") }
             if (!r.countsTowardTotal) add("Not counted")
         }.joinToString(" · ").ifEmpty { "No rules turned on yet" }
     }
 
     /** 1140 -> "7:00 PM". */
-    fun hm(minuteOfDay: Int): String {
-        val h = minuteOfDay / 60
-        val m = minuteOfDay % 60
-        val h12 = if (h % 12 == 0) 12 else h % 12
-        return "%d:%02d %s".format(Locale.US, h12, m, if (h < 12) "AM" else "PM")
-    }
+    fun hm(minuteOfDay: Int): String = time.format(LocalTime.of(minuteOfDay / 60, minuteOfDay % 60))
 
-    val dayLetters = listOf("M", "T", "W", "T", "F", "S", "S")
-    val dayNames = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+    val dayNames = DayOfWeek.entries.map { it.getDisplayName(TextStyle.FULL, Locale.US) }
+    val dayLetters = dayNames.map { it.take(1) }
 
     // Guard
     const val GUARD_TITLE = "ControlMe guards this page"
@@ -335,23 +338,22 @@ object Copy {
     const val PROTECTION_OFF = "ControlMe can't see which app is open. Turn on Accessibility for ControlMe."
 
     // Strings with values, used in the app screens
-    fun every(min: Int): String = "Every ${minutes(min.toLong())}"
-    fun span(start: Int, end: Int): String = "${hm(start)} to ${hm(end)}"
-    fun remindBefore(min: Int): String = "A notice ${minutes(min.toLong())} before lockdown starts"
-    fun lockdownDelayNote(min: Int): String = "Shorter or fewer lockdowns start in ${minutes(min.toLong())}. Longer ones start right away."
+    fun every(min: Int): String = "Every ${minutes(min)}"
+    fun span(w: TimeWindow): String = "${hm(w.start)} to ${hm(w.end)}"
+    fun remindBefore(min: Int): String = "A notice ${minutes(min)} before lockdown starts"
+    fun lockdownDelayNote(min: Int): String = "Shorter or fewer lockdowns start in ${minutes(min)}. Longer ones start right away."
     fun version(v: String): String = "Version $v"
     fun removeAllRules(label: String): String = "Remove all rules for $label"
-    fun planNow(limitMin: Int, floorMin: Int): String = "Now ${minutes(limitMin.toLong())} a day, stopping at ${minutes(floorMin.toLong())}"
-    fun planNextStep(day: Int, min: Int): String = "Next step: ${date(day)} → ${minutes(min.toLong())} a day"
-    fun planNextStepAtMost(day: Int, min: Int): String = "Next step: ${date(day)} → ${minutes(min.toLong())} a day or less"
-    fun finishOn(day: Int, floorMin: Int): String = "You reach ${minutes(floorMin.toLong())} on ${date(day)} if no step is skipped."
-    fun finishBy(day: Int, floorMin: Int): String = "You reach ${minutes(floorMin.toLong())} by ${date(day)} if no step is skipped."
+    fun planNow(limitMin: Int, floorMin: Int): String = "Now ${aDay(limitMin)}, stopping at ${minutes(floorMin)}"
+    fun planNextStep(day: Int, min: Int, pace: Boolean): String = "Next step: ${date(day)} → ${aDay(min)}${if (pace) " or less" else ""}"
+    fun planFinish(day: Int, floorMin: Int, pace: Boolean): String =
+        "You reach ${minutes(floorMin)} ${if (pace) "by" else "on"} ${date(day)} if no step is skipped."
     fun weeks(n: Int): String = if (n == 1) "1 week" else "$n weeks"
     fun eachWeek(amount: String): String = "$amount each week"
     fun showAll(n: Int): String = "Show all $n"
     fun appsUsed(n: Int): String = if (n == 1) "1 app used" else "$n apps used"
     fun pauseHelp(days: Int): String = "Skip next week's step if I go over my limit on $days or more days."
-    fun stopLine(floorMin: Int): String = "Green line: stop at ${minutes(floorMin.toLong())}"
+    fun stopLine(floorMin: Int): String = "Green line: stop at ${minutes(floorMin)}"
     fun openedOf(opens: Int, max: Int): String = "Opened $opens of $max times"
     fun endsAt(at: Long, zone: ZoneId): String = "Ends ${clock(at, zone)}"
     fun widgetLockdownUntil(at: Long, zone: ZoneId): String = "Lockdown until ${clock(at, zone)}"
@@ -384,6 +386,14 @@ object Copy {
     const val OPENS_PER_DAY = "Opens per day"
     const val EARN_EVERY_OPEN = "Earn every open"
     const val NEEDS_AN_OVERRIDE_EACH_TIME = "Needs an override each time"
+    fun secondsEachTime(sec: Int) = "$sec seconds each time"
+    fun seconds(sec: Int) = "$sec seconds"
+    fun upToTimes(n: Int) = "Up to $n times"
+    fun times(n: Int) = "$n times"
+    fun days(n: Int) = "$n days"
+    fun rounds(n: Int) = "$n rounds"
+    fun words(n: Int) = "$n words"
+    fun usedOfLimit(usedMs: Long, limitMin: Int?) = duration(usedMs) + (limitMin?.let { " of ${minutes(it)}" } ?: "")
     const val BREAK_REMINDER = "Break reminder"
     const val COUNTS_TOWARD_DAILY_TOTAL = "Counts toward daily total"
     const val ADDS_TO_YOUR_DAILY_TOTAL = "Adds to your daily total"
@@ -530,7 +540,7 @@ object Copy {
 
     // App groups
     fun graceNote(endsAt: Long, zone: ZoneId, delayMin: Int) =
-        "Until ${dayFmtShort(endsAt, zone)} at ${clock(endsAt, zone)}, every change starts right away. After that, looser rules wait ${minutes(delayMin.toLong())}."
+        "Until ${dayAndTime(endsAt, zone)}, every change starts right away. After that, looser rules wait ${minutes(delayMin)}."
     fun inGroup(name: String) = "In $name"
     fun followsGroup(name: String) = "This app follows $name's rules. Set its own rules below to replace them."
     fun ownRulesReplace(name: String) = "This app's own rules replace $name's rules."
@@ -559,7 +569,6 @@ object Copy {
     const val DELETE = "Delete"
     const val ADD = "Add"
     fun appCount(n: Int) = if (n == 1) "1 app" else "$n apps"
-    fun nowIn(name: String) = "Now in $name"
     fun groupSummary(r: AppRules, mode: GroupMode, apps: Int): String {
         val rules = rulesSummary(r, plan = false)
         val shared = if (r.group == Group.Controlled && (r.dailyLimitMin != null || r.maxOpensPerDay != null)) {
@@ -605,7 +614,7 @@ object Copy {
     const val W_TOTAL_HELP = "This counts every app except the ones you made Essential or Not counted. When you reach it, those apps pause until midnight."
     const val W_STEP_TITLE = "Get there step by step"
     fun stepToward(fromMin: Int, goalMin: Int) =
-        "Start at ${minutes(((fromMin + 4) / 5 * 5).toLong())} and drop 10% each week until you reach ${minutes(goalMin.toLong())}."
+        "Start at ${minutes(StepDown.roundedUp(fromMin))} and drop 10% each week until you reach ${minutes(goalMin)}."
     const val W_LOCKDOWN_TITLE = "Sleep lockdown"
     const val W_LOCKDOWN_SUB = "Put your phone to bed when you do."
     const val W_BEDTIME = "Bedtime to wake-up"
@@ -628,20 +637,19 @@ object Copy {
         val goal = r.totalPlan?.floorMin ?: r.dailyTotalMin
         add(when {
             goal == null -> "No daily goal"
-            r.totalPlan != null -> "Daily goal: ${minutes(goal.toLong())}, step by step"
-            else -> "Daily goal: ${minutes(goal.toLong())}"
+            r.totalPlan != null -> "Daily goal: ${minutes(goal)}, step by step"
+            else -> "Daily goal: ${minutes(goal)}"
         })
         val parts = (Feed.entries + null).filter { Feeds.rules(r, it).active }
         if (parts.isNotEmpty()) add("Parts of apps with rules: ${parts.joinToString(", ") { feedName(it) }}")
-        add(if (r.lockdown.enabled) "Sleep lockdown: ${hm(r.lockdown.window.start)} to ${hm(r.lockdown.window.end)}" else "No sleep lockdown")
+        add(if (r.lockdown.enabled) "Sleep lockdown: ${span(r.lockdown.window)}" else "No sleep lockdown")
         for (b in Bank.entries) add(r.overrides.budget(b)?.let { "${bankCount(b, it)} a week" } ?: "No limit on ${bankName(b).lowercase()}")
-        add("Looser changes wait ${minutes(r.loosenDelayMin.toLong())}")
+        add("Looser changes wait ${minutes(r.loosenDelayMin)}")
     }
 
     // Settings: change speed
     const val GRACE_PERIOD = "Grace period"
-    fun graceUntil(at: Long, zone: ZoneId) = "On until ${dayFmtShort(at, zone)} at ${clock(at, zone)}"
-    const val GRACE_OVER = "Over"
+    fun graceUntil(at: Long, zone: ZoneId) = "On until ${dayAndTime(at, zone)}"
 
     // Add apps to a group
     const val SEARCH = "Search"
@@ -658,7 +666,7 @@ object Copy {
     const val RESET_CONFIRM_TITLE = "Reset ControlMe?"
     const val RESET_NOW_BODY = "ControlMe clears all your rules and groups right away, then opens setup. Today's use still counts."
     fun resetWaitBody(delayMin: Int) =
-        "Resetting makes your rules looser, so it waits ${minutes(delayMin.toLong())}. Then ControlMe clears all your rules and groups and opens setup. You can cancel it, or start it now with an override. Today's use still counts."
+        "Resetting makes your rules looser, so it waits ${minutes(delayMin)}. Then ControlMe clears all your rules and groups and opens setup. You can cancel it, or start it now with an override. Today's use still counts."
 
     // Sort one by one
     const val SORT_TITLE = "Sort one by one"
@@ -678,7 +686,7 @@ object Copy {
     fun newAppsCard(n: Int) = if (n == 1) "1 new app to sort" else "$n new apps to sort"
     const val NEW_APPS_HELP = "New apps have no rules until you put them in a group. For 24 hours, any change to a new app's rules starts right away."
     fun newAppGrace(endsAt: Long, zone: ZoneId) =
-        "This app is new. Until ${dayFmtShort(endsAt, zone)} at ${clock(endsAt, zone)}, changes to its own rules start right away."
+        "This app is new. Until ${dayAndTime(endsAt, zone)}, changes to its own rules start right away."
     const val SORT_NOW = "Sort now"
     const val NOT_NOW = "Not now"
 

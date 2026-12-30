@@ -1,8 +1,6 @@
 package app.controlme.ui.screens
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,25 +16,24 @@ import app.controlme.ui.cover.CoverActivity
 import app.controlme.ui.cover.CoverRequest
 import app.controlme.ui.theme.Palette
 
+private val NIGHT = TimeWindow(22 * 60, 7 * 60)
+private val NOON = TimeWindow(12 * 60, 13 * 60)
+
 /** Marks an app that has a part ControlMe can block, and says what's set. */
 @Composable
-fun FeedMark(feed: Feed, r: FeedRules) = Text(
-    "◧ " + Copy.feedMark(feed, r), color = if (r.active) Palette.Accent else Palette.Dim, style = MaterialTheme.typography.bodySmall,
-)
+fun FeedMark(feed: Feed, r: FeedRules) = Hint("◧ " + Copy.feedMark(feed, r), color = if (r.active) Palette.Accent else Palette.Dim)
 
 /** Every part of an app that ControlMe can block, for the apps you have. */
 @Composable
 fun PartsScreen(go: (Route) -> Unit, back: () -> Unit) {
     val context = LocalContext.current
     val state = rememberState()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+    ScrollingScreen {
         ScreenTitle(Copy.PARTS_TITLE, Copy.PARTS_SUB, onBack = back)
-        PartsList(state.rules, rememberApps(), onOpen = { go(Route.Part(it)) }) { context.edit(it) }
-        val waiting = state.pending.filter { it.edit is Edit.SetFeed || it.edit is Edit.SetFeedTimer }
-        if (waiting.isNotEmpty()) { Spacer(Modifier.height(12.dp)); PendingCards(waiting) }
-        Spacer(Modifier.height(12.dp))
+        PartsList(state.rules, rememberApps(), onOpen = { go(Route.Part(it)) }, onEdit = context::edit)
+        WaitingChanges(state) { it is Edit.SetFeed || it is Edit.SetFeedTimer }
+        Gap()
         WaitNote(state)
-        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -44,132 +41,119 @@ fun PartsScreen(go: (Route) -> Unit, back: () -> Unit) {
 @Composable
 fun PartsList(rules: Rules, apps: List<AppInfo>, onOpen: (Feed?) -> Unit, onEdit: (Edit) -> Unit) {
     val mine = apps.mapNotNull { a -> Feed.of(a.pkg)?.let { it to a } }.distinctBy { it.first }.sortedBy { it.second.label }
-    if (mine.isEmpty()) {
-        InfoNote(Copy.PARTS_NONE)
-        return
-    }
+    if (mine.isEmpty()) return InfoNote(Copy.PARTS_NONE)
+
+    fun color(r: FeedRules) = if (r.active) Palette.Accent else Palette.Muted
     SectionLabel(Copy.PARTS_YOUR_APPS)
     CardBox {
-        mine.forEachIndexed { i, (feed, app) ->
-            if (i > 0) LineDivider()
+        Divided(mine) { (feed, app) ->
             val r = Feeds.rules(rules, feed)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.padding(start = 16.dp)) { AppIcon(app.pkg, 32.dp) }
-                Row2(Copy.feedName(feed), "${app.label} · ${Copy.feedSummary(r, feed)}", if (r.active) Palette.Accent else Palette.Muted, onClick = { onOpen(feed) }) {
-                    Switch(r.blocked, { onEdit(Edit.SetFeed(feed, r.copy(blocked = it))) })
+                SwitchRow(Copy.feedName(feed), "${app.label} · ${Copy.feedSummary(r, feed)}", r.blocked, color(r), { onOpen(feed) }) {
+                    onEdit(Edit.SetFeed(feed, r.copy(blocked = it)))
                 }
             }
         }
     }
     SectionLabel(Copy.PARTS_TOGETHER)
     CardBox {
-        Row2(Copy.feedName(null), Copy.feedSummary(rules.allFeeds, null).replaceFirstChar { it.uppercase() },
-            if (rules.allFeeds.active) Palette.Accent else Palette.Muted, onClick = { onOpen(null) }) { Text("›", color = Palette.Dim) }
+        val all = rules.allFeeds
+        SettingRow(Copy.feedName(null), Copy.feedSummary(all, null).replaceFirstChar(Char::uppercase), color(all), { onOpen(null) }) { Chevron() }
         LineDivider()
-        Row2(Copy.FEED_TIMER, Copy.FEED_TIMER_SUB) { Switch(rules.feedTimer, { onEdit(Edit.SetFeedTimer(it)) }) }
+        SwitchRow(Copy.FEED_TIMER, Copy.FEED_TIMER_SUB, rules.feedTimer) { onEdit(Edit.SetFeedTimer(it)) }
     }
-    Spacer(Modifier.height(12.dp))
+    Gap()
     InfoNote(Copy.PARTS_HOW)
-    Text(Copy.PARTS_NOTE, color = Palette.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp))
-}
-
-private sealed interface FeedPick {
-    data object Limit : FeedPick
-    data object Allow : FeedPick
-    data object Every : FeedPick
-    /** A blocked time to change, or a new one if [index] is past the end. */
-    data class Times(val index: Int) : FeedPick
+    Hint(Copy.PARTS_NOTE, Modifier.padding(8.dp))
 }
 
 /** Rules for one feed, or for all feeds together if [feed] is null. */
 @Composable
 fun FeedScreen(feed: Feed?, back: () -> Unit) {
     val context = LocalContext.current
-    val engine = context.engine
+    val env = context.engine.env
     val state = rememberState()
     val now = rememberNow()
     val r = Feeds.rules(state.rules, feed)
     val set: (FeedRules) -> Unit = { context.edit(Edit.SetFeed(feed, it)) }
-    var pick by remember { mutableStateOf<FeedPick?>(null) }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-        val used = Feeds.usedMs(state, Time.day(now, engine.env.zone), feed, r.includeStories)
-        ScreenTitle(Copy.feedName(feed), if (feed == null) Copy.PARTS_TOGETHER_HELP else if (r.active) Copy.feedToday(used) else Copy.PARTS_SUB, onBack = back)
-
-        val closed = feed?.let { Feeds.check(engine.env, state, it, story = false, message = false, at = now) }
-        if (closed != null) {
-            CardBox(Modifier.padding(bottom = 12.dp)) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(Copy.FEED_CLOSED_NOW, fontWeight = FontWeight.SemiBold)
-                    Text(Copy.feedBlockBody(closed, engine.env.zone) + " " + Copy.FEED_CLOSED_BODY, color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton({ CoverActivity.show(context, CoverRequest.Earn(OverrideTarget.FeedPart(feed), Copy.feedName(feed))) },
-                        Modifier.padding(top = 8.dp)) { Text(Copy.EARN) }
-                }
-            }
+    ScrollingScreen {
+        val sub = when {
+            feed == null -> Copy.PARTS_TOGETHER_HELP
+            r.active -> Copy.feedToday(Feeds.usedMs(state, Time.day(now, env.zone), feed, r.includeStories))
+            else -> Copy.PARTS_SUB
         }
+        ScreenTitle(Copy.feedName(feed), sub, onBack = back)
+        if (feed != null) Feeds.check(env, state, feed, story = false, message = false, at = now)?.let { ClosedNowCard(feed, it) }
 
-        CardBox { RuleRow(Copy.FEED_BLOCK, Copy.FEED_BLOCK_SUB, r.blocked, onToggle = { set(r.copy(blocked = it)) }) }
+        CardBox { RuleRow(Copy.FEED_BLOCK, Copy.FEED_BLOCK_SUB, r.blocked) { set(r.copy(blocked = it)) } }
         // A blocked feed never opens, so limits wouldn't do anything.
         if (!r.blocked) {
             SectionLabel(Copy.RULES_TURN_ON_ANY_YOU)
             CardBox {
-                RuleRow(Copy.DAILY_TIME_LIMIT, r.dailyLimitMin?.let { "${Copy.minutes(it.toLong())} a day" } ?: Copy.OFF, r.dailyLimitMin != null,
-                    onToggle = { set(r.copy(dailyLimitMin = if (it) 15 else null)) }) { pick = FeedPick.Limit }
+                NumberRule(Copy.DAILY_TIME_LIMIT, r.dailyLimitMin, 15, 5..240, 5, Copy::aDay, Copy::minutes) { set(r.copy(dailyLimitMin = it)) }
                 LineDivider()
-                RuleRow(Copy.FEED_INTERVAL, r.interval?.let { Copy.feedInterval(it) } ?: Copy.OFF, r.interval != null,
-                    onToggle = { set(r.copy(interval = if (it) FeedInterval(5, 60) else null)) })
-                r.interval?.let { iv ->
-                    Row2(Copy.FEED_INTERVAL_ALLOW, Copy.minutes(iv.allowMin.toLong()), Palette.Accent, onClick = { pick = FeedPick.Allow })
-                    Row2(Copy.FEED_INTERVAL_EVERY, Copy.minutes(iv.everyMin.toLong()), Palette.Accent, onClick = { pick = FeedPick.Every })
-                }
+                IntervalRule(r.interval) { set(r.copy(interval = it)) }
                 LineDivider()
-                RuleRow(Copy.FEED_TIMES, if (r.blockedTimes.isEmpty()) Copy.OFF else Copy.ruleCount(r.blockedTimes.size), r.blockedTimes.isNotEmpty(),
-                    onToggle = { set(r.copy(blockedTimes = if (it) listOf(TimeWindow(22 * 60, 7 * 60)) else emptyList())) })
-                r.blockedTimes.forEachIndexed { i, w ->
-                    Row2(Copy.span(w.start, w.end), onClick = { pick = FeedPick.Times(i) }) {
-                        TextButton({ set(r.copy(blockedTimes = r.blockedTimes - w)) }) { Text(Copy.REMOVE, color = Palette.Muted) }
-                    }
-                }
-                if (r.blockedTimes.isNotEmpty()) {
-                    TextButton({ pick = FeedPick.Times(r.blockedTimes.size) }, Modifier.padding(horizontal = 4.dp)) { Text(Copy.FEED_ADD_TIME) }
-                }
+                BlockedTimesRule(r.blockedTimes) { set(r.copy(blockedTimes = it)) }
             }
         }
         val stories = feed?.hasStories != false
         val messages = feed?.hasMessages != false
         if (r.active && (stories || messages)) {
-            Spacer(Modifier.height(12.dp))
+            Gap()
             CardBox {
-                if (stories) RuleRow(Copy.FEED_STORIES, Copy.FEED_STORIES_SUB, r.includeStories, onToggle = { set(r.copy(includeStories = it)) })
+                if (stories) RuleRow(Copy.FEED_STORIES, Copy.FEED_STORIES_SUB, r.includeStories) { set(r.copy(includeStories = it)) }
                 if (stories && messages) LineDivider()
-                if (messages) RuleRow(Copy.FEED_MESSAGES, Copy.FEED_MESSAGES_SUB, r.allowMessages, onToggle = { set(r.copy(allowMessages = it)) })
+                if (messages) RuleRow(Copy.FEED_MESSAGES, Copy.FEED_MESSAGES_SUB, r.allowMessages) { set(r.copy(allowMessages = it)) }
             }
         }
-        val mine = state.pending.filter { it.edit.key == Edit.SetFeed(feed, r).key }
-        if (mine.isNotEmpty()) { Spacer(Modifier.height(12.dp)); PendingCards(mine) }
-        Spacer(Modifier.height(12.dp))
+        WaitingChanges(state) { it.key == Edit.SetFeed(feed, r).key }
+        Gap()
         WaitNote(state)
-        Spacer(Modifier.height(24.dp))
     }
+}
 
-    val close = { pick = null }
-    when (val p = pick) {
-        FeedPick.Limit -> NumberDialog(Copy.DAILY_TIME_LIMIT, r.dailyLimitMin, 5..240, 5, { Copy.minutes(it.toLong()) }, Copy.OFF, close) {
-            set(r.copy(dailyLimitMin = it)); close()
+@Composable
+private fun ClosedNowCard(feed: Feed, closed: FeedBlock) {
+    val context = LocalContext.current
+    CardBox(Modifier.padding(bottom = 12.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            Text(Copy.FEED_CLOSED_NOW, fontWeight = FontWeight.SemiBold)
+            Hint(Copy.feedBlockBody(closed, context.engine.env.zone) + " " + Copy.FEED_CLOSED_BODY)
+            OutlinedButton(
+                { CoverActivity.show(context, CoverRequest.Earn(OverrideTarget.FeedPart(feed), Copy.feedName(feed))) },
+                Modifier.padding(top = 8.dp),
+            ) { Text(Copy.EARN) }
         }
-        FeedPick.Allow -> NumberDialog(Copy.FEED_INTERVAL_ALLOW, r.interval?.allowMin ?: 5, 1..60, 1, { Copy.minutes(it.toLong()) }, null, close) { n ->
-            set(r.copy(interval = r.interval?.copy(allowMin = n!!))); close()
+    }
+}
+
+@Composable
+private fun IntervalRule(interval: FeedInterval?, onSet: (FeedInterval?) -> Unit) {
+    RuleRow(Copy.FEED_INTERVAL, interval?.let(Copy::feedInterval) ?: Copy.OFF, interval != null) { onSet(if (it) FeedInterval(5, 60) else null) }
+    if (interval == null) return
+    NumberRow(Copy.FEED_INTERVAL_ALLOW, interval.allowMin, 1..60, 1, Copy::minutes) { onSet(interval.copy(allowMin = it)) }
+    NumberRow(Copy.FEED_INTERVAL_EVERY, interval.everyMin, 15..480, 15, Copy::minutes) { onSet(interval.copy(everyMin = it)) }
+}
+
+@Composable
+private fun BlockedTimesRule(times: List<TimeWindow>, onSet: (List<TimeWindow>) -> Unit) {
+    /** The time to change, or one past the end to add one. */
+    var picked by remember { mutableStateOf<Int?>(null) }
+    RuleRow(Copy.FEED_TIMES, if (times.isEmpty()) Copy.OFF else Copy.ruleCount(times.size), times.isNotEmpty()) {
+        onSet(if (it) listOf(NIGHT) else emptyList())
+    }
+    times.forEachIndexed { i, w ->
+        SettingRow(Copy.span(w), onClick = { picked = i }) {
+            TextButton({ onSet(times - w) }) { Text(Copy.REMOVE, color = Palette.Muted) }
         }
-        FeedPick.Every -> NumberDialog(Copy.FEED_INTERVAL_EVERY, r.interval?.everyMin ?: 60, 15..480, 15, { Copy.minutes(it.toLong()) }, null, close) { n ->
-            set(r.copy(interval = r.interval?.copy(everyMin = n!!))); close()
+    }
+    if (times.isNotEmpty()) TextButton({ picked = times.size }, Modifier.padding(horizontal = 4.dp)) { Text(Copy.FEED_ADD_TIME) }
+    picked?.let { i ->
+        WindowDialog(Copy.FEED_TIMES, times.getOrNull(i) ?: NOON, { picked = null }) {
+            onSet((times.take(i) + it + times.drop(i + 1)).distinct())
         }
-        is FeedPick.Times -> {
-            val w = r.blockedTimes.getOrNull(p.index) ?: TimeWindow(12 * 60, 13 * 60)
-            WindowDialog(Copy.FEED_TIMES, w.start, w.end, close) { s, e ->
-                if (s != e) set(r.copy(blockedTimes = (r.blockedTimes.take(p.index) + TimeWindow(s, e) + r.blockedTimes.drop(p.index + 1)).distinct()))
-                close()
-            }
-        }
-        null -> {}
     }
 }

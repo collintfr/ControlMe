@@ -2,10 +2,9 @@ package app.controlme.ui.setup
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -52,9 +51,7 @@ fun Walkthrough(protection: Protection.Status, onRefresh: () -> Unit) {
         onRefresh()
         onPauseOrDispose { }
     }
-    val avg by produceState(emptyMap<String, Long>(), usageOn) {
-        value = withContext(Dispatchers.IO) { UsageHistory.averagePerDay(context) }
-    }
+    val avg = rememberUsageAverages(usageOn)
 
     // The first time you reach the groups step, ControlMe sorts your apps.
     LaunchedEffect(step) {
@@ -68,8 +65,7 @@ fun Walkthrough(protection: Protection.Status, onRefresh: () -> Unit) {
     sorting?.let { queue ->
         BackHandler { sorting = null }
         SortOneByOne(queue, state.rules, apps, avg, onDone = { sorting = null },
-            onPick = { pkg, id -> sortInto(context, state.rules, pkg, id) },
-            onNew = { pkg, name -> context.edit(Edit.SetGroup(Clusters.newId(state.rules.groups.keys), AppGroup(name, setOf(pkg)))) })
+            onPick = context::moveApp, onNew = { pkg, name -> context.addGroup(name, setOf(pkg)) })
         return
     }
     editing?.let { id ->
@@ -84,8 +80,9 @@ fun Walkthrough(protection: Protection.Status, onRefresh: () -> Unit) {
     }
     val prev = WStep.entries.getOrNull(step.ordinal - 1)
     val next = WStep.entries.getOrNull(step.ordinal + 1)
-    BackHandler(prev != null) { prev?.let { step = it } }
+    if (prev != null) BackHandler { step = prev }
     val today = Time.day(engine.time(), engine.env.zone)
+    val avgMin = if (avg.isEmpty()) null else (Summary.avgCounted(state.rules, engine.env, avg) / Time.MINUTE).toInt()
 
     Column(Modifier.fillMaxSize()) {
         LinearProgressIndicator(
@@ -105,21 +102,15 @@ fun Walkthrough(protection: Protection.Status, onRefresh: () -> Unit) {
                 WStep.Groups -> GroupsPage(state.rules, apps, avg, onSort = { onlyLoose ->
                     sorting = apps.filter { !onlyLoose || state.rules.groupOf(it.pkg) == null }
                         .sortedByDescending { avg[it.pkg] ?: 0L }.map { it.pkg }
-                }, onOpen = { editing = it }, onAdd = {
-                    val id = Clusters.newId(state.rules.groups.keys)
-                    context.edit(Edit.SetGroup(id, AppGroup(Copy.NEW_GROUP)))
-                    editing = id
-                }, onNew = { pkg, name ->
-                    context.edit(Edit.SetGroup(Clusters.newId(state.rules.groups.keys), AppGroup(name, setOf(pkg))))
-                }) { pkg, id -> sortInto(context, state.rules, pkg, id) }
+                }, onOpen = { editing = it }, onAdd = { editing = context.addGroup(Copy.NEW_GROUP) },
+                    onNew = { pkg, name -> context.addGroup(name, setOf(pkg)) }, onAssign = context::moveApp)
                 WStep.Parts -> {
                     ScreenTitle(Copy.PARTS_TITLE, Copy.PARTS_SUB)
-                    PartsList(state.rules, apps, onOpen = { part = PartPick(it) }) { context.edit(it) }
+                    PartsList(state.rules, apps, onOpen = { part = PartPick(it) }, onEdit = context::edit)
                 }
-                WStep.Total -> TotalPage(state.rules, avgCountedMin(state, engine.env, avg)) { goal, stepDown ->
+                WStep.Total -> TotalPage(state.rules, avgMin) { goal, stepDown ->
                     context.edit(Edit.SetDailyTotal(goal))
-                    val current = avgCountedMin(state, engine.env, avg)
-                    context.edit(Edit.SetTotalPlan(if (stepDown && goal != null && current != null) StepDown.toward(current, goal, today) else null))
+                    context.edit(Edit.SetTotalPlan(if (stepDown && goal != null && avgMin != null) StepDown.toward(avgMin, goal, today) else null))
                 }
                 WStep.Lockdown -> LockdownPage(state.rules) { context.edit(Edit.SetLockdown(it)) }
                 WStep.Overrides -> OverridesPage(state.rules.overrides) { context.edit(Edit.SetOverrides(it)) }
@@ -127,7 +118,7 @@ fun Walkthrough(protection: Protection.Status, onRefresh: () -> Unit) {
                     onDelay = { context.edit(Edit.SetLoosenDelay(it)) }, onGrace = { context.edit(Edit.SetGrace(it)) })
                 WStep.Done -> DonePage(state.rules)
             }
-            Spacer(Modifier.height(24.dp))
+            Gap(24.dp)
         }
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             if (prev != null) OutlinedButton({ step = prev }) { Text(Copy.BACK) }
@@ -147,11 +138,10 @@ fun Walkthrough(protection: Protection.Status, onRefresh: () -> Unit) {
     }
 }
 
+private val GOALS = listOf(60, 90, 120, 180, 240)
+
 /** A feed picked to edit. Null means all feeds together. */
 private class PartPick(val feed: Feed?)
-
-private fun avgCountedMin(state: app.controlme.core.State, env: Env, avg: Map<String, Long>): Int? =
-    if (avg.isEmpty()) null else (Summary.avgCounted(state.rules, env, avg) / Time.MINUTE).toInt()
 
 @Composable
 fun WelcomePage() {
@@ -175,7 +165,7 @@ fun UsagePage(on: Boolean, avgCountedMs: Long?, onAllow: () -> Unit) {
     CardBox(Modifier.padding(vertical = 8.dp)) {
         Column(Modifier.padding(16.dp)) {
             Text(Copy.W_USAGE_WHY, color = Palette.Muted)
-            Spacer(Modifier.height(12.dp))
+            Gap()
             if (on) {
                 Text(Copy.ON, color = Palette.Ok)
                 if (avgCountedMs != null && avgCountedMs > 0) {
@@ -183,7 +173,7 @@ fun UsagePage(on: Boolean, avgCountedMs: Long?, onAllow: () -> Unit) {
                 }
             } else {
                 OutlinedButton(onAllow) { Text(Copy.W_USAGE_ALLOW) }
-                Text(Copy.W_USAGE_HOW, color = Palette.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                Hint(Copy.W_USAGE_HOW, Modifier.padding(top = 8.dp))
             }
         }
     }
@@ -199,14 +189,14 @@ fun GroupsPage(
 ) {
     var assigning by remember { mutableStateOf<AppInfo?>(null) }
     ScreenTitle(Copy.W_GROUPS_TITLE, Copy.W_GROUPS_SUB)
-    val looseCount = apps.count { rules.groupOf(it.pkg) == null }
+    val loose = apps.filter { rules.groupOf(it.pkg) == null }.sortedByDescending { avg[it.pkg] ?: 0L }
     CardBox(Modifier.padding(vertical = 6.dp)) {
         Column(Modifier.padding(16.dp)) {
             Text(Copy.SORT_TITLE, style = MaterialTheme.typography.titleMedium)
-            Text(Copy.SORT_HELP, color = Palette.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 6.dp))
+            Hint(Copy.SORT_HELP, Modifier.padding(vertical = 6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton({ onSort(false) }, enabled = apps.isNotEmpty()) { Text(Copy.sortAll(apps.size)) }
-                if (looseCount > 0) OutlinedButton({ onSort(true) }) { Text(Copy.sortLoose(looseCount)) }
+                if (loose.isNotEmpty()) OutlinedButton({ onSort(true) }) { Text(Copy.sortLoose(loose.size)) }
             }
         }
     }
@@ -216,18 +206,16 @@ fun GroupsPage(
     }
     TextButton(onAdd) { Text(Copy.ADD_A_GROUP) }
 
-    val loose = apps.filter { rules.groupOf(it.pkg) == null }.sortedByDescending { avg[it.pkg] ?: 0L }
     if (loose.isNotEmpty()) {
         SectionLabel(Copy.W_NOT_IN_GROUP)
-        Text(Copy.W_NOT_IN_GROUP_HELP, color = Palette.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp))
+        Hint(Copy.W_NOT_IN_GROUP_HELP, Modifier.padding(horizontal = 8.dp))
         CardBox(Modifier.padding(vertical = 8.dp)) {
-            loose.forEachIndexed { i, a ->
-                if (i > 0) LineDivider()
+            Divided(loose) { a ->
                 Row(Modifier.fillMaxWidth().clickable { assigning = a }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     AppIcon(a.pkg, 28.dp)
                     Text(a.label, modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
-                    avg[a.pkg]?.let { Text(Copy.perDay(it), color = Palette.Muted, style = MaterialTheme.typography.bodySmall) }
-                    Text("  ${Copy.W_PUT_IN_GROUP}", color = Palette.Accent, style = MaterialTheme.typography.bodySmall)
+                    avg[a.pkg]?.let { Hint(Copy.perDay(it)) }
+                    Hint("  ${Copy.W_PUT_IN_GROUP}", color = Palette.Accent)
                 }
             }
         }
@@ -235,7 +223,7 @@ fun GroupsPage(
 
     assigning?.let { a ->
         GroupPickerSheet(a.pkg, a.label, avg[a.pkg], rules, onDismiss = { assigning = null },
-            onPick = { id -> if (id != null) onAssign(a.pkg, id); assigning = null },
+            onPick = { id -> onAssign(a.pkg, id); assigning = null },
             onNew = { name -> onNew(a.pkg, name); assigning = null })
     }
 }
@@ -251,51 +239,40 @@ fun TotalPage(rules: Rules, avgCountedMin: Int?, onSet: (goal: Int?, stepDown: B
         Text(Copy.youUseAbout(avgCountedMin * Time.MINUTE), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(8.dp))
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (m in listOf(60, 90, 120, 180, 240)) FilterChip(goal == m, { onSet(m, stepDown) }, { Text(Copy.minutes(m.toLong())) })
-        FilterChip(goal != null && goal !in listOf(60, 90, 120, 180, 240), { custom = true }, { Text(Copy.OTHER) })
+        for (m in GOALS) FilterChip(goal == m, { onSet(m, stepDown) }, { Text(Copy.minutes(m)) })
+        FilterChip(goal != null && goal !in GOALS, { custom = true }, { Text(Copy.OTHER) })
         FilterChip(goal == null, { onSet(null, false) }, { Text(Copy.NO_LIMIT) })
     }
-    Text(Copy.W_TOTAL_HELP, color = Palette.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp))
+    Hint(Copy.W_TOTAL_HELP, Modifier.padding(8.dp))
     if (goal != null && avgCountedMin != null && avgCountedMin > goal + 5) {
         CardBox(Modifier.padding(vertical = 8.dp)) {
-            Row2(Copy.W_STEP_TITLE, Copy.stepToward(avgCountedMin, goal)) {
-                Switch(stepDown, { onSet(goal, it) })
-            }
+            SwitchRow(Copy.W_STEP_TITLE, Copy.stepToward(avgCountedMin, goal), stepDown) { onSet(goal, it) }
         }
     }
-    if (custom) NumberDialog(Copy.DAILY_TOTAL, goal ?: 120, 15..600, 15, { Copy.minutes(it.toLong()) }, null, { custom = false }) {
-        onSet(it, stepDown); custom = false
-    }
+    if (custom) NumberDialog(Copy.DAILY_TOTAL, goal ?: 120, 15..600, 15, Copy::minutes, onDismiss = { custom = false }) { onSet(it, stepDown) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LockdownPage(rules: Rules, onSet: (Lockdown) -> Unit) {
     val l = rules.lockdown
-    var times by remember { mutableStateOf(false) }
     ScreenTitle(Copy.W_LOCKDOWN_TITLE, Copy.W_LOCKDOWN_SUB)
     CardBox(Modifier.padding(vertical = 8.dp)) {
-        Row2(Copy.TURN_ON_SLEEP_LOCKDOWN, Copy.ONLY_ESSENTIAL_APPS_OPEN_DURING) { Switch(l.enabled, { onSet(l.copy(enabled = it)) }) }
+        LockdownSwitch(l, onSet)
         if (l.enabled) {
             LineDivider()
-            Row2(Copy.W_BEDTIME, Copy.span(l.window.start, l.window.end), Palette.Accent, onClick = { times = true })
+            WindowRow(Copy.W_BEDTIME, l.window) { onSet(l.copy(window = it)) }
             LineDivider()
             Column(Modifier.padding(16.dp)) {
                 Text(Copy.DAYS)
                 FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (d in 1..7) {
-                        FilterChip(d in l.days, { onSet(l.copy(days = if (d in l.days) l.days - d else l.days + d)) }, { Text(Copy.dayLetters[d - 1]) })
-                    }
+                    for (d in 1..7) FilterChip(d in l.days, { onSet(l.copy(days = l.days.toggle(d))) }, { Text(Copy.dayLetters[d - 1]) })
                 }
             }
         }
     }
     val essential = rules.groups.values.filter { it.rules.group == Group.Essential }.map { it.name }
     InfoNote(if (essential.isEmpty()) Copy.W_LOCKDOWN_NO_ESSENTIAL else Copy.stillOpen(essential))
-    if (times) WindowDialog(Copy.W_BEDTIME, l.window.start, l.window.end, { times = false }) { s, e ->
-        if (s != e) onSet(l.copy(window = TimeWindow(s, e)))
-        times = false
-    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -303,20 +280,20 @@ fun LockdownPage(rules: Rules, onSet: (Lockdown) -> Unit) {
 fun OverridesPage(o: OverrideSettings, onSet: (OverrideSettings) -> Unit) {
     ScreenTitle(Copy.W_OVERRIDES_TITLE, Copy.W_OVERRIDES_SUB)
     for (b in Bank.entries) {
-        val pick: (Int?) -> Unit = { onSet(if (b == Bank.Apps) o.copy(weeklyBudget = it) else o.copy(ruleBudget = it)) }
+        val budget = o.budget(b)
+        val pick: (Int?) -> Unit = { onSet(o.withBudget(b, it)) }
         SectionLabel(Copy.eachWeek(b))
-        Text(Copy.bankHelp(b), color = Palette.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp))
+        Hint(Copy.bankHelp(b), Modifier.padding(horizontal = 8.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (n in (listOf(1, 2, 3, 5, 7) + listOfNotNull(o.budget(b))).distinct().sorted()) FilterChip(o.budget(b) == n, { pick(n) }, { Text("$n") })
-            FilterChip(o.budget(b) == null, { pick(null) }, { Text(Copy.NO_LIMIT) })
+            for (n in setOfNotNull(1, 2, 3, 5, 7, budget).sorted()) FilterChip(budget == n, { pick(n) }, { Text("$n") })
+            FilterChip(budget == null, { pick(null) }, { Text(Copy.NO_LIMIT) })
         }
     }
     SectionLabel(Copy.WAYS_TO_EARN_ONE)
     CardBox {
-        ChallengeKind.entries.forEachIndexed { i, k ->
-            if (i > 0) LineDivider()
-            Row2(Copy.challengeName(k), Copy.challengeHint(k, o)) {
-                Checkbox(k in o.kinds, { onSet(o.copy(kinds = if (it) o.kinds + k else o.kinds - k)) })
+        Divided(ChallengeKind.entries) { k ->
+            SettingRow(Copy.challengeName(k), Copy.challengeHint(k, o)) {
+                Checkbox(k in o.kinds, { onSet(o.copy(kinds = o.kinds.toggle(k))) })
             }
         }
     }
@@ -329,10 +306,10 @@ fun SpeedPage(delayMin: Int, grace: Boolean, onDelay: (Int) -> Unit, onGrace: (B
     ScreenTitle(Copy.W_SPEED_TITLE, Copy.W_SPEED_SUB)
     Text(Copy.W_SPEED_HELP, color = Palette.Muted, modifier = Modifier.padding(8.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (m in Core.DELAY_CHOICES) FilterChip(delayMin == m, { onDelay(m) }, { Text(Copy.minutes(m.toLong())) })
+        for (m in Core.DELAY_CHOICES) FilterChip(delayMin == m, { onDelay(m) }, { Text(Copy.minutes(m)) })
     }
     CardBox(Modifier.padding(vertical = 12.dp)) {
-        Row2(Copy.W_GRACE_TITLE, Copy.W_GRACE_HELP) { Switch(grace, onGrace) }
+        SwitchRow(Copy.W_GRACE_TITLE, Copy.W_GRACE_HELP, grace, onToggle = onGrace)
     }
     InfoNote(Copy.W_SPEED_NOTE)
 }
@@ -359,7 +336,7 @@ fun SortOneByOne(
     onDone: (handled: Int) -> Unit, onPick: (pkg: String, groupId: String?) -> Unit, onNew: (pkg: String, name: String) -> Unit,
     start: Int = 0,
 ) {
-    var i by remember { mutableStateOf(start) }
+    var i by remember { mutableIntStateOf(start) }
     var naming by remember { mutableStateOf(false) }
     if (i >= queue.size) { LaunchedEffect(Unit) { onDone(queue.size) }; return }
     val pkg = queue[i]
@@ -396,18 +373,7 @@ fun SortOneByOne(
             Button(next) { Text(if (now == null) Copy.SKIP else Copy.KEEP) }
         }
     }
-    if (naming) RenameDialog("", { naming = false }, title = Copy.NEW_GROUP) { name ->
-        onNew(pkg, name); naming = false; next()
-    }
-}
-
-/** Puts [pkg] in group [id], or takes it out of its group when [id] is null. */
-fun sortInto(context: android.content.Context, rules: Rules, pkg: String, id: String?) {
-    val now = rules.groupOf(pkg)
-    when {
-        id == null && now != null -> context.edit(Edit.SetGroup(now.first, now.second.copy(apps = now.second.apps - pkg)))
-        id != null -> rules.groups[id]?.let { g -> context.edit(Edit.SetGroup(id, g.copy(apps = g.apps + pkg))) }
-    }
+    if (naming) RenameDialog("", { naming = false }, title = Copy.NEW_GROUP) { name -> onNew(pkg, name); next() }
 }
 
 /** Sorts apps you installed after setup, one at a time. */
@@ -425,8 +391,7 @@ fun SortNewAppsScreen(avg: Map<String, Long>, back: () -> Unit) {
             if (done.isNotEmpty()) context.engine.send { Event.NewAppsSorted(done, it) }
             back()
         },
-        onPick = { pkg, id -> sortInto(context, state.rules, pkg, id) },
-        onNew = { pkg, name -> context.edit(Edit.SetGroup(Clusters.newId(state.rules.groups.keys), AppGroup(name, setOf(pkg)))) })
+        onPick = context::moveApp, onNew = { pkg, name -> context.addGroup(name, setOf(pkg)) })
 }
 
 /** A sheet that slides up to pick a group for one app. */
@@ -434,7 +399,7 @@ fun SortNewAppsScreen(avg: Map<String, Long>, back: () -> Unit) {
 @Composable
 fun GroupPickerSheet(
     pkg: String, label: String, avgMs: Long?, rules: Rules,
-    onDismiss: () -> Unit, onPick: (groupId: String?) -> Unit, onNew: (name: String) -> Unit,
+    onDismiss: () -> Unit, onPick: (groupId: String) -> Unit, onNew: (name: String) -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.Surface,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -444,45 +409,42 @@ fun GroupPickerSheet(
 
 /** The list inside [GroupPickerSheet]: the app at the top, then every group, then "+ Add a group." */
 @Composable
-fun GroupPicker(pkg: String, label: String, avgMs: Long?, rules: Rules, onPick: (groupId: String?) -> Unit, onNew: (name: String) -> Unit) {
+fun GroupPicker(pkg: String, label: String, avgMs: Long?, rules: Rules, onPick: (groupId: String) -> Unit, onNew: (name: String) -> Unit) {
     var naming by remember { mutableStateOf(false) }
     val now = rules.groupOf(pkg)?.first
-    val sections = rules.groupsByRule()
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             AppIcon(pkg, 44.dp)
             Column(Modifier.padding(start = 12.dp)) {
                 Text(Copy.putInGroup(label), style = MaterialTheme.typography.titleMedium)
-                avgMs?.takeIf { it > 0 }?.let { Text(Copy.perDay(it), color = Palette.Muted, style = MaterialTheme.typography.bodySmall) }
+                avgMs?.takeIf { it > 0 }?.let { Hint(Copy.perDay(it)) }
             }
         }
         HorizontalDivider(color = Palette.Line)
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
-            for ((kind, list) in sections) {
-            item(key = "h$kind") { KindHeader(kind, list.size, Modifier.padding(horizontal = 16.dp)) }
-            items(list, key = { it.first }) { (id, g) ->
-                Row(Modifier.fillMaxWidth().clickable { onPick(id) }.padding(horizontal = 20.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(g.name, fontWeight = FontWeight.SemiBold)
-                        Text(Copy.groupSummary(g.rules, g.mode, g.apps.size), color = Palette.Muted,
-                            style = MaterialTheme.typography.bodySmall, maxLines = 2)
-                        IconRow(g.apps.toList(), 6, 20.dp, Modifier.padding(top = 6.dp))
+            for ((kind, list) in rules.groupsByRule()) {
+                item(key = "h$kind") { KindHeader(kind, list.size, Modifier.padding(horizontal = 16.dp)) }
+                items(list, key = { it.first }) { (id, g) ->
+                    Row(Modifier.fillMaxWidth().clickable { onPick(id) }.padding(horizontal = 20.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(g.name, fontWeight = FontWeight.SemiBold)
+                            Hint(Copy.groupSummary(g.rules, g.mode, g.apps.size), maxLines = 2)
+                            IconRow(g.apps.toList(), 6, 20.dp, Modifier.padding(top = 6.dp))
+                        }
+                        if (now == id) Text("✓", color = Palette.Accent, style = MaterialTheme.typography.titleMedium)
+                        else Chevron()
                     }
-                    if (now == id) Text("✓", color = Palette.Accent, style = MaterialTheme.typography.titleMedium)
-                    else Text("›", color = Palette.Dim)
+                    HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(horizontal = 20.dp))
                 }
-                HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(horizontal = 20.dp))
-            }
             }
             item {
                 Row(Modifier.fillMaxWidth().clickable { naming = true }.padding(horizontal = 20.dp, vertical = 16.dp)) {
                     Text(Copy.ADD_A_GROUP, color = Palette.Accent, fontWeight = FontWeight.SemiBold)
                 }
-                Spacer(Modifier.height(16.dp))
+                Gap(16.dp)
             }
         }
     }
-    if (naming) RenameDialog("", { naming = false }, title = Copy.NEW_GROUP) { name -> naming = false; onNew(name) }
+    if (naming) RenameDialog("", { naming = false }, title = Copy.NEW_GROUP, onSet = onNew)
 }
-

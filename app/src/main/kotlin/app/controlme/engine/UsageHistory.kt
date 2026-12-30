@@ -4,7 +4,6 @@ import android.app.AppOpsManager
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Process
 import android.provider.Settings
 import app.controlme.core.Time
@@ -20,10 +19,8 @@ object UsageHistory {
 
     /** Opens the usage access page. Some phones open ControlMe's entry right away; others show the list. */
     fun open(c: Context) {
-        val direct = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${c.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { c.startActivity(direct) }.onFailure {
-            c.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
+        runCatching { c.startNewTask(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, packageUri(c.packageName))) }
+            .onFailure { c.startNewTask(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
     }
 
     /** Average time per day in each app over the last [DAYS] days. Empty without usage access. */

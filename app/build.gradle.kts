@@ -73,6 +73,8 @@ dependencies {
     implementation(libs.lifecycle.viewmodel)
     implementation(libs.lifecycle.service)
     implementation(libs.datastore)
+    implementation(libs.navigation.compose)
+    implementation(libs.okhttp)
     implementation(libs.glance)
     implementation(libs.glance.material3)
     implementation(libs.work)

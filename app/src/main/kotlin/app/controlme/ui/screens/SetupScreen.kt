@@ -1,35 +1,29 @@
 package app.controlme.ui.screens
 
-import app.controlme.core.Copy
-
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.controlme.core.Copy
 import app.controlme.engine.Protection
-import app.controlme.ui.BigButton
-import app.controlme.ui.CardBox
+import app.controlme.ui.*
 import app.controlme.ui.theme.Palette
 
 /** First-run setup: turn on what ControlMe needs. */
 @Composable
 fun SetupScreen(p: Protection.Status, onRefresh: () -> Unit, onDone: () -> Unit) {
-    val context = LocalContext.current
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+    ScrollingScreen {
         ScreenTitle(Copy.SET_UP_CONTROLME, Copy.TURN_THESE_ON_SO_CONTROLME)
         PermissionSteps(p, onRefresh)
-        Spacer(Modifier.height(16.dp))
+        Gap(16.dp)
         BigButton(if (p.ready) Copy.CONTINUE else Copy.TURN_ON_STEPS_1_AND, enabled = p.ready, onClick = onDone)
         TextButton(onRefresh, Modifier.padding(top = 8.dp)) { Text(Copy.I_TURNED_THEM_ON_CHECK) }
-        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -41,7 +35,7 @@ private fun Step(
     CardBox(Modifier.padding(vertical = 6.dp)) {
         Column(Modifier.padding(16.dp)) {
             Text("$n. $title" + if (required) "" else Copy.RECOMMENDED, fontWeight = FontWeight.SemiBold)
-            Text(why, color = Palette.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 6.dp))
+            Hint(why, Modifier.padding(vertical = 6.dp))
             if (done) Text(Copy.ON, color = Palette.Ok) else OutlinedButton(onClick) { Text(Copy.TURN_ON) }
             extra?.invoke()
         }
@@ -54,9 +48,9 @@ private fun RestrictedHelp(openAppInfo: () -> Unit) {
     Column(Modifier.padding(top = 12.dp)) {
         HorizontalDivider(color = Palette.Line)
         Text(Copy.RESTRICTED_TITLE, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
-        Text(Copy.RESTRICTED_WHY, color = Palette.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 4.dp))
+        Hint(Copy.RESTRICTED_WHY, Modifier.padding(vertical = 4.dp))
         Copy.RESTRICTED_STEPS.forEachIndexed { i, step ->
-            Text("${i + 1}. $step", color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
+            Hint("${i + 1}. $step")
         }
         TextButton(openAppInfo, contentPadding = PaddingValues(0.dp)) { Text(Copy.OPEN_APP_INFO) }
     }

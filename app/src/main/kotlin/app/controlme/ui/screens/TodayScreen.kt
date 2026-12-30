@@ -1,7 +1,6 @@
 package app.controlme.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -27,7 +26,6 @@ import app.controlme.ui.theme.Palette
 /** How many rows show before "Show all." */
 private const val TOP_ROWS = 5
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit, startByGroup: Boolean = false) {
     val context = LocalContext.current
@@ -35,6 +33,7 @@ fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit, startByGroup
     val state = rememberState()
     val now = rememberNow()
     val zone = engine.env.zone
+    val today = Time.day(now, zone)
     val t = remember(state, now) { Summary.today(engine.env, state, now) }
 
     var byGroup by rememberSaveable { mutableStateOf(startByGroup) }
@@ -46,77 +45,44 @@ fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit, startByGroup
     val shown = if (showAll) rows else minOf(rows, TOP_ROWS)
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        item { ScreenTitle(Copy.TODAY, Copy.date(Time.day(now, zone))) }
+        item { ScreenTitle(Copy.TODAY, Copy.date(today)) }
         if (state.newApps.isNotEmpty()) item {
-            CardBox(Modifier.padding(vertical = 8.dp)) {
-                Column(Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        state.newApps.take(4).forEach { AppIcon(it, 28.dp); Spacer(Modifier.width(6.dp)) }
-                        Text(Copy.newAppsCard(state.newApps.size), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 4.dp))
-                    }
-                    Text(Copy.NEW_APPS_HELP, color = Palette.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button({ go(Route.SortNewApps) }) { Text(Copy.SORT_NOW) }
-                        TextButton({ engine.send { Event.NewAppsSorted(state.newApps.toSet(), it) } }) { Text(Copy.NOT_NOW) }
-                    }
-                }
-            }
+            NewAppsCard(state.newApps, onSort = { go(Route.SortNewApps) }) { engine.send { Event.NewAppsSorted(state.newApps.toSet(), it) } }
         }
         if (!protection.accessibility) item {
             CardBox(Modifier.padding(vertical = 8.dp), color = Palette.WarnBg, onClick = { go(Route.Setup) }) {
                 Text(Copy.PROTECTION_OFF, color = Palette.Warn, modifier = Modifier.padding(16.dp))
             }
         }
-        item {
-            Box(Modifier.fillMaxWidth().height(220.dp).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                Ring(t.share, Modifier.size(190.dp), color = if (t.share >= 1f) Palette.Warn else Palette.Accent)
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(Copy.duration(t.usedMs), style = MaterialTheme.typography.headlineLarge)
-                    Text(Copy.usedOf(t.usedMs, t.limitMin), color = Palette.Muted)
-                    t.leftMs?.let { Text(Copy.left(it), color = Palette.Accent, fontWeight = FontWeight.SemiBold) }
-                }
-            }
-            t.nextStep?.let { (day, min) ->
-                val pace = state.rules.totalPlan?.amount == StepAmount.Pace
-                Text(if (pace) Copy.nextStepAtMost(day, min) else Copy.nextStep(day, min), color = Palette.Muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp))
-            }
-        }
-        if (t.gapTodayMs > 0) item { InfoNote(Copy.gap(t.gapTodayMs), Palette.Warn); Spacer(Modifier.height(8.dp)) }
+        item { TimeRing(t, pace = state.rules.totalPlan?.amount == StepAmount.Pace) }
+        if (t.gapTodayMs > 0) item { InfoNote(Copy.gap(t.gapTodayMs), Palette.Warn); Gap(8.dp) }
         item {
             val lockNow = t.lockdownNow
             val next = t.lockdownNext
             if (lockNow != null) {
                 CardBox(Modifier.padding(vertical = 6.dp)) {
-                    Row2(Copy.LOCKDOWN_ON, Copy.lockdownEnds(lockNow.endsAt, now, zone)) {
+                    SettingRow(Copy.LOCKDOWN_ON, Copy.lockdownEnds(lockNow.endsAt, now, zone)) {
                         TextButton({ CoverActivity.show(context, CoverRequest.Earn(OverrideTarget.Lockdown, "lockdown")) }) { Text(Copy.END_EARLY) }
                     }
                 }
             } else if (next != null) {
                 CardBox(Modifier.padding(vertical = 6.dp), onClick = { go(Route.Lockdown) }) {
-                    Row2(Copy.lockdownStarts(next.startsAt, zone), Copy.lockdownUntil(next.endsAt, zone))
+                    SettingRow(Copy.lockdownStarts(next.startsAt, zone), Copy.lockdownUntil(next.endsAt, zone))
                 }
             }
         }
         item {
-            val c = remember(state.usage, state.rules, Time.day(now, zone)) { Trends.compare(state, engine.env, Time.day(now, zone)) }
-            CardBox(Modifier.padding(vertical = 6.dp), onClick = { go(Route.Trends(null)) }) {
-                Row2(c.nowMs?.let { Copy.perDay(it) } ?: Copy.TRENDS, if (c.nowMs != null) Copy.trendChange(c) else Copy.TRENDS_NOT_YET) {
-                    Text("›", color = Palette.Dim)
-                }
-            }
+            val c = remember(state.usage, state.rules, today) { Trends.compare(state, engine.env, today) }
+            LinkCard(
+                c.nowMs?.let(Copy::perDay) ?: Copy.TRENDS, if (c.nowMs != null) Copy.trendChange(c) else Copy.TRENDS_NOT_YET,
+                Modifier.padding(vertical = 6.dp),
+            ) { go(Route.Trends(null)) }
         }
         if (t.pending.isNotEmpty()) item { PendingCards(t.pending) }
         item {
             SectionLabel(if (byGroup) Copy.TOP_GROUPS_TODAY else Copy.TOP_APPS_TODAY)
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                listOf(Copy.APPS, Copy.GROUPS).forEachIndexed { i, name ->
-                    SegmentedButton(byGroup == (i == 1), { byGroup = i == 1 }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(name) }
-                }
-            }
-            Row(Modifier.fillMaxWidth().clickable { untracked = !untracked }, verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(untracked, { untracked = it })
-                Text(Copy.INCLUDE_UNTRACKED, color = Palette.Muted, style = MaterialTheme.typography.bodyMedium)
-            }
+            Tabs(listOf(Copy.APPS, Copy.GROUPS), if (byGroup) 1 else 0) { byGroup = it == 1 }
+            CheckRow(Copy.INCLUDE_UNTRACKED, untracked, color = Palette.Muted) { untracked = it }
         }
         if (rows == 0) item { Text(Copy.NO_APP_TIME_YET_TODAY, color = Palette.Muted, modifier = Modifier.padding(8.dp)) }
         items(shown) { i -> if (byGroup) GroupUseRow(groups[i], go) else AppUseRow(used[i], go) }
@@ -124,7 +90,7 @@ fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit, startByGroup
             TextButton({ showAll = !showAll }) { Text(if (showAll) Copy.SHOW_FEWER else Copy.showAll(rows)) }
         }
         item {
-            Spacer(Modifier.height(12.dp))
+            Gap()
             CardBox {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Text(Copy.OVERRIDES_THIS_WEEK, color = Palette.Muted)
@@ -132,8 +98,41 @@ fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit, startByGroup
                     BankRow(Bank.Rules, t.ruleOverridesLeft, t.ruleOverridesBudget)
                 }
             }
-            Spacer(Modifier.height(24.dp))
+            Gap(24.dp)
         }
+    }
+}
+
+@Composable
+private fun NewAppsCard(pkgs: List<String>, onSort: () -> Unit, onSkip: () -> Unit) {
+    CardBox(Modifier.padding(vertical = 8.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                pkgs.take(4).forEach { AppIcon(it, 28.dp); Spacer(Modifier.width(6.dp)) }
+                Text(Copy.newAppsCard(pkgs.size), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 4.dp))
+            }
+            Hint(Copy.NEW_APPS_HELP, Modifier.padding(vertical = 6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onSort) { Text(Copy.SORT_NOW) }
+                TextButton(onSkip) { Text(Copy.NOT_NOW) }
+            }
+        }
+    }
+}
+
+/** Your time today inside a ring, and the next step of your plan. */
+@Composable
+private fun TimeRing(t: Today, pace: Boolean) {
+    Box(Modifier.fillMaxWidth().height(220.dp).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+        Ring(t.share, Modifier.size(190.dp), color = if (t.share >= 1f) Palette.Warn else Palette.Accent)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(Copy.duration(t.usedMs), style = MaterialTheme.typography.headlineLarge)
+            Text(Copy.usedOf(t.limitMin), color = Palette.Muted)
+            t.leftMs?.let { Text(Copy.left(it), color = Palette.Accent, fontWeight = FontWeight.SemiBold) }
+        }
+    }
+    t.nextStep?.let { (day, min) ->
+        Text(Copy.nextStep(day, min, pace), color = Palette.Muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp))
     }
 }
 
@@ -158,7 +157,7 @@ private fun AppUseRow(a: AppUse, go: (Route) -> Unit) {
     val context = LocalContext.current
     val label = remember(a.pkg) { context.catalog.label(a.pkg) }
     val sub = buildList {
-        add(Copy.duration(a.usedMs) + (a.limitMin?.let { " of ${Copy.minutes(it.toLong())}" } ?: ""))
+        add(Copy.usedOfLimit(a.usedMs, a.limitMin))
         a.maxOpens?.let { add(Copy.openedOf(a.opens, it)) }
         if (!a.counts) add(Copy.NOT_COUNTED) else if (a.limitMin == null && a.maxOpens == null) add(Copy.NO_LIMIT)
     }.joinToString(" · ")
@@ -168,12 +167,8 @@ private fun AppUseRow(a: AppUse, go: (Route) -> Unit) {
 @Composable
 private fun GroupUseRow(g: GroupUse, go: (Route) -> Unit) {
     val id = g.id
-    val limit = g.limitMin
-    val sub = listOf(
-        if (limit != null) "${Copy.duration(g.limitUsedMs)} of ${Copy.minutes(limit.toLong())}" else Copy.duration(g.usedMs),
-        Copy.appsUsed(g.apps.size),
-    ).joinToString(" · ")
-    UseRow(g.name ?: Copy.NO_GROUP, sub, limit, g.limitUsedMs, onClick = if (id != null) ({ go(Route.Group(id)) }) else null, below = {
+    val used = Copy.usedOfLimit(if (g.limitMin != null) g.limitUsedMs else g.usedMs, g.limitMin)
+    UseRow(g.name ?: Copy.NO_GROUP, "$used · ${Copy.appsUsed(g.apps.size)}", g.limitMin, g.limitUsedMs, onClick = if (id != null) ({ go(Route.Group(id)) }) else null, below = {
         IconRow(g.apps, 6, 22.dp, Modifier.padding(top = 6.dp))
     }) { Box(Modifier.width(5.dp).height(52.dp).clip(CircleShape).background(groupColor(g.kind))) }
 }
@@ -185,13 +180,13 @@ private fun UseRow(
     below: @Composable () -> Unit = {}, leading: @Composable () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().clickableIf(onClick).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         leading()
         Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
             Text(title, fontWeight = FontWeight.SemiBold)
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = Palette.Muted)
+            Hint(sub)
             below()
         }
         limitMin?.let { lim ->

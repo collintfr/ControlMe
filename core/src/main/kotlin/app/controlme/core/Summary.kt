@@ -3,7 +3,7 @@ package app.controlme.core
 /** What the Today screen and the widgets show. */
 data class AppUse(val pkg: String, val usedMs: Long, val limitMin: Int?, val counts: Boolean, val group: Group, val opens: Int, val maxOpens: Int?) {
     /** False for apps you set to Not counted or Essential. */
-    val tracked: Boolean get() = group != Group.NotCounted && group != Group.Essential
+    val tracked: Boolean get() = group.tracked
 }
 
 /** Today's use for one group. [id] is null for apps in no group. */
@@ -44,11 +44,7 @@ object Summary {
     fun today(env: Env, state: State, at: Long): Today {
         val day = Time.day(at, env.zone)
         // Count the open session up to now, so the numbers are fresh.
-        val s = state.session?.let { cur ->
-            if (at > cur.countedUntil && at - cur.countedUntil <= Core.MAX_GAP_MS) {
-                state.copy(usage = Usage.add(state.usage, cur.pkg, cur.countedUntil, at, env.zone))
-            } else state
-        } ?: state
+        val s = Usage.countSession(state, at, env.zone)
         val apps = s.usage[day].orEmpty().map { (pkg, ms) ->
             val r = s.rules.effective(pkg)
             AppUse(pkg, ms, Limits.appMin(s, day, pkg), Usage.counts(s.rules, env, pkg), r.group, Usage.opens(s, day, pkg),

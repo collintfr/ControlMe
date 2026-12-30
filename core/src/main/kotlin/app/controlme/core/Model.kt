@@ -2,10 +2,16 @@ package app.controlme.core
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import java.time.ZoneId
 
 /** How ControlMe treats an app. Apps you haven't set up are [Normal]: they count toward your total and have no rules. */
 @Serializable
-enum class Group { Normal, Controlled, Banned, NotCounted, Essential }
+enum class Group {
+    Normal, Controlled, Banned, NotCounted, Essential;
+
+    /** False if you told ControlMe to leave these apps' time out of your limits. */
+    val tracked: Boolean get() = this != NotCounted && this != Essential
+}
 
 /** A daily time window in minutes of the day. If [end] <= [start], the window crosses midnight. */
 @Serializable
@@ -111,6 +117,11 @@ data class OverrideSettings(
         Bank.Apps -> weeklyBudget
         Bank.Rules -> ruleBudget
     }
+
+    fun withBudget(bank: Bank, budget: Int?) = when (bank) {
+        Bank.Apps -> copy(weeklyBudget = budget)
+        Bank.Rules -> copy(ruleBudget = budget)
+    }
 }
 
 /** Overrides come from 2 separate banks, each with its own weekly number. */
@@ -150,7 +161,6 @@ data class Rules(
 
     fun groupOf(pkg: String): Pair<String, AppGroup>? = groups.entries.firstOrNull { pkg in it.value.apps }?.toPair()
 
-    /** True when the app has no rules of its own and is in a group, so the group's rules apply. */
     /**
      * The apps you can add to group [groupId], from [all]. By default these are apps in no group.
      * With [includeOtherGroups], apps in other groups are listed too. Adding one moves it.
@@ -165,17 +175,20 @@ data class Rules(
      * in A to Z order. Kinds with no groups are left out.
      */
     fun groupsByRule(): List<Pair<Group, List<Pair<String, AppGroup>>>> =
-        GROUP_ORDER.mapNotNull { kind ->
-            val list = groups.entries.filter { it.value.rules.group == kind }
-                .sortedWith(compareBy<Map.Entry<String, AppGroup>>({ it.value.name.lowercase() }, { it.key }))
-                .map { it.key to it.value }
-            if (list.isEmpty()) null else kind to list
-        }
+        groups.toList().sortedWith(compareBy({ (_, g) -> g.name.lowercase() }, { (id, _) -> id }))
+            .groupBy { (_, g) -> g.rules.group }.toList().sortedBy { (kind, _) -> GROUP_ORDER.indexOf(kind) }
 
-    /** Every app that's banned, on its own or through its group. */
-    fun bannedApps(): Set<String> =
-        (apps.keys + groups.values.flatMap { it.apps }).filter { effective(it).group == Group.Banned }.toSet()
+    /** Every app treated as [kind], on its own or through its group. */
+    fun appsTreatedAs(kind: Group): Set<String> =
+        (apps.keys + groups.values.flatMap { it.apps }).filterTo(mutableSetOf()) { effective(it).group == kind }
 
+    /** The change that puts [pkg] in group [groupId], or takes it out of its group if that's null. Null if there's nothing to change. */
+    fun moveApp(pkg: String, groupId: String?): Edit? {
+        val (id, group) = (if (groupId == null) groupOf(pkg) else groups[groupId]?.let { groupId to it }) ?: return null
+        return Edit.SetGroup(id, group.copy(apps = if (groupId == null) group.apps - pkg else group.apps + pkg))
+    }
+
+    /** True when the app has no rules of its own and is in a group, so the group's rules apply. */
     fun followsGroup(pkg: String): Boolean = app(pkg).group == Group.Normal && groupOf(pkg) != null
 
     /** The rules that apply to the app: its own, or else its group's. */
@@ -192,7 +205,7 @@ data class Rules(
     fun pool(pkg: String): Set<String> {
         val (_, g) = groupOf(pkg) ?: return setOf(pkg)
         if (!followsGroup(pkg) || g.mode != GroupMode.Shared || g.rules.group != Group.Controlled) return setOf(pkg)
-        return g.apps.filterTo(mutableSetOf()) { app(it).group != Group.Essential && app(it).group != Group.NotCounted }
+        return g.apps.filterTo(mutableSetOf()) { app(it).group.tracked }
     }
 }
 
@@ -346,7 +359,7 @@ data class State(
 
 /** Facts about the phone that the shell supplies. Not saved. */
 data class Env(
-    val zone: java.time.ZoneId,
+    val zone: ZoneId,
     /** ControlMe's own package. */
     val self: String,
     /** Apps that are never blocked or counted: the launcher, system UI, the dialer. */
@@ -357,4 +370,3 @@ data class Env(
 
 /** The order kinds of rules appear in lists. */
 val GROUP_ORDER = listOf(Group.Controlled, Group.Banned, Group.NotCounted, Group.Essential, Group.Normal)
-

@@ -5,6 +5,7 @@ import app.controlme.core.State
 import app.controlme.core.stateFromJson
 import app.controlme.core.toJson
 import java.io.File
+import java.io.FileNotFoundException
 
 /** Saves [State] as JSON in one file. Writes are atomic, so a crash never leaves half a file. */
 class StateStore(dir: File) {
@@ -12,7 +13,7 @@ class StateStore(dir: File) {
 
     fun load(): State = try {
         stateFromJson(file.readFully().decodeToString())
-    } catch (_: java.io.FileNotFoundException) {
+    } catch (_: FileNotFoundException) {
         State()
     } catch (_: Exception) {
         // A broken file shouldn't stop the app. Keep a copy for debugging and start fresh.

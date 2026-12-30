@@ -5,19 +5,26 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import androidx.core.content.IntentCompat
 import app.controlme.BuildConfig
 import app.controlme.core.Copy
 import app.controlme.core.Fetch
 import app.controlme.core.UpdateDecision
 import app.controlme.core.Updates
+import app.controlme.engine.startNewTask
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okio.HashingSource
+import okio.buffer
+import okio.sink
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
-import java.security.MessageDigest
+import java.io.IOException
+import java.time.Duration
 
 /** Checks GitHub Releases for a newer ControlMe and installs it. The decisions live in [Updates]. */
 object Updater {
@@ -36,23 +43,34 @@ object Updater {
 
     val current: String get() = BuildConfig.VERSION_NAME
 
-    private fun open(url: String): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {
-        connectTimeout = 15_000
-        readTimeout = 30_000
-        setRequestProperty("Accept", "application/vnd.github+json")
-        setRequestProperty("User-Agent", "ControlMe-Updater")
+    private val http by lazy {
+        OkHttpClient.Builder().connectTimeout(Duration.ofSeconds(15)).readTimeout(Duration.ofSeconds(30)).build()
+    }
+
+    private fun <T> get(url: String, read: (Response) -> T): T {
+        val request = Request.Builder().url(url)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "ControlMe-Updater")
+            .build()
+        return http.newCall(request).execute().use(read)
+    }
+
+    private fun <T> download(url: String, read: (Response) -> T): T = get(url) {
+        if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
+        read(it)
     }
 
     suspend fun check(): UpdateDecision = withContext(Dispatchers.IO) {
         _status.value = Status.Checking
         val fetch = try {
-            val c = open(Updates.LATEST_URL)
-            when (c.responseCode) {
-                200 -> Fetch.Ok(c.inputStream.bufferedReader().readText())
-                404 -> Fetch.NotFound
-                else -> Fetch.Failed
+            get(Updates.LATEST_URL) {
+                when (it.code) {
+                    200 -> Fetch.Ok(it.body.string())
+                    404 -> Fetch.NotFound
+                    else -> Fetch.Failed
+                }
             }
-        } catch (_: Exception) {
+        } catch (_: IOException) {
             Fetch.Failed
         }
         val d = Updates.decide(current, fetch)
@@ -67,52 +85,50 @@ object Updater {
     /** Downloads the APK, checks its SHA-256, and hands it to Android's installer. */
     suspend fun install(context: Context, d: UpdateDecision.Available) = withContext(Dispatchers.IO) {
         _status.value = Status.Downloading
-        try {
-            val shaUrl = d.shaUrl ?: return@withContext fail(Copy.BAD_FILE)
-            val expected = Updates.parseSha256(open(shaUrl).inputStream.bufferedReader().readText()) ?: return@withContext fail(Copy.BAD_FILE)
-            val file = File(context.cacheDir, "update.apk")
-            val digest = MessageDigest.getInstance("SHA-256")
-            open(d.apkUrl).inputStream.use { input ->
-                file.outputStream().use { out ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        digest.update(buf, 0, n)
-                        out.write(buf, 0, n)
-                    }
-                }
+        _status.value = try {
+            val apk = File(context.cacheDir, "update.apk")
+            val expected = d.shaUrl?.let { url -> download(url) { Updates.parseSha256(it.body.string()) } }
+            if (expected != null && save(d.apkUrl, apk) == expected) {
+                handToInstaller(context, apk)
+                Status.Idle
+            } else {
+                apk.delete()
+                Status.Failed(Copy.BAD_FILE)
             }
-            val actual = digest.digest().joinToString("") { "%02x".format(it) }
-            if (actual != expected) { file.delete(); return@withContext fail(Copy.BAD_FILE) }
-
-            val installer = context.packageManager.packageInstaller
-            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-            val id = installer.createSession(params)
-            installer.openSession(id).use { session ->
-                session.openWrite("controlme.apk", 0, file.length()).use { out -> file.inputStream().use { it.copyTo(out) }; session.fsync(out) }
-                val pi = PendingIntent.getBroadcast(
-                    context, id, Intent(context, InstallResultReceiver::class.java),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-                )
-                session.commit(pi.intentSender)
-            }
-            _status.value = Status.Idle
         } catch (_: Exception) {
-            fail(Copy.DOWNLOAD_FAILED)
+            Status.Failed(Copy.DOWNLOAD_FAILED)
         }
     }
 
-    private fun fail(message: String) { _status.value = Status.Failed(message) }
+    /** Saves [url] to [file] and returns its SHA-256. */
+    internal fun save(url: String, file: File): String = download(url) { response ->
+        HashingSource.sha256(response.body.source()).use { source ->
+            file.sink().buffer().use { it.writeAll(source) }
+            source.hash.hex()
+        }
+    }
+
+    private fun handToInstaller(context: Context, apk: File) {
+        val installer = context.packageManager.packageInstaller
+        val id = installer.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL))
+        installer.openSession(id).use { session ->
+            session.openWrite("controlme.apk", 0, apk.length()).use { out ->
+                apk.inputStream().use { it.copyTo(out) }
+                session.fsync(out)
+            }
+            val result = PendingIntent.getBroadcast(
+                context, id, Intent(context, InstallResultReceiver::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+            )
+            session.commit(result.intentSender)
+        }
+    }
 }
 
 /** Android asks you to confirm the install. This shows that screen. */
 class InstallResultReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1) == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-            @Suppress("DEPRECATION")
-            val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
-            context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
+        if (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1) != PackageInstaller.STATUS_PENDING_USER_ACTION) return
+        IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)?.let(context::startNewTask)
     }
 }

@@ -21,10 +21,9 @@ import androidx.compose.ui.unit.sp
 import app.controlme.catalog
 import app.controlme.core.*
 import app.controlme.engine
-import app.controlme.ui.AppIcon
-import app.controlme.ui.BigButton
-import app.controlme.ui.CardBox
-import app.controlme.ui.Ring
+import app.controlme.engine.uninstallIntent
+import app.controlme.ui.*
+import app.controlme.ui.screens.rememberState
 import app.controlme.ui.theme.Palette
 import kotlinx.coroutines.delay
 
@@ -35,13 +34,18 @@ private sealed interface Stage {
     data class ChooseTime(val target: OverrideTarget, val what: String) : Stage
 }
 
+/** Starts a challenge to earn an override. */
+private typealias Earn = (OverrideTarget, what: String, ChallengeKind) -> Unit
+
 @Composable
 fun CoverScreen(request: CoverRequest, onLeave: () -> Unit, onFinish: () -> Unit) {
-    val context = LocalContext.current
-    var stage by remember(request) {
-        mutableStateOf<Stage>(Stage.Main)
+    val engine = LocalContext.current.engine
+    var stage by remember(request) { mutableStateOf<Stage>(Stage.Main) }
+    val earn: Earn = { target, what, kind -> stage = Stage.Challenge(kind, target, what) }
+    fun earned(target: OverrideTarget, minutes: Int) {
+        engine.send { Event.OverrideEarned(target, minutes, it) }
+        onFinish()
     }
-    val earn: (OverrideTarget, String, ChallengeKind) -> Unit = { t, w, k -> stage = Stage.Challenge(k, t, w) }
 
     Box(
         Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Palette.Glow, Palette.Bg), radius = 1400f))
@@ -50,23 +54,19 @@ fun CoverScreen(request: CoverRequest, onLeave: () -> Unit, onFinish: () -> Unit
         when (val s = stage) {
             Stage.Main -> when (request) {
                 is CoverRequest.Breather -> BreatherScreen(request, onLeave) {
-                    context.engine.send { Event.BreatherDone(request.pkg, it) }
+                    engine.send { Event.BreatherDone(request.pkg, it) }
                     onFinish()
                 }
                 is CoverRequest.Block -> BlockScreen(request, onLeave, earn)
                 is CoverRequest.Guard -> GuardScreen(request, onLeave, earn)
-                is CoverRequest.Earn -> ChallengePicker(request.target, request.what, Core.overridesLeft(context.engine.state.value, context.engine.env, context.engine.time(), request.target.bank), onLeave, earn)
+                is CoverRequest.Earn -> ChallengePicker(request.target, request.what, onLeave, earn)
             }
             is Stage.Challenge -> ChallengeScreen(s.kind, s.what, onCancel = onLeave) {
-                stage = if (s.target is OverrideTarget.Pending) {
-                    context.engine.send { t -> Event.OverrideEarned(s.target, 1, t) }
-                    onFinish(); Stage.Main
-                } else Stage.ChooseTime(s.target, s.what)
+                // A waiting change starts for good, so there's no time to choose.
+                if (s.target is OverrideTarget.Pending) { stage = Stage.Main; earned(s.target, 1) }
+                else stage = Stage.ChooseTime(s.target, s.what)
             }
-            is Stage.ChooseTime -> ChooseTimeScreen(s.what, s.target) { minutes ->
-                context.engine.send { t -> Event.OverrideEarned(s.target, minutes, t) }
-                onFinish()
-            }
+            is Stage.ChooseTime -> ChooseTimeScreen(s.what, s.target) { earned(s.target, it) }
         }
     }
 }
@@ -84,7 +84,7 @@ private fun BreatherScreen(r: CoverRequest.Breather, onClose: () -> Unit, onOpen
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 32.dp)) {
             AppIcon(r.pkg, 24.dp); Spacer(Modifier.width(8.dp)); Text(name, color = Palette.Muted)
         }
-        Spacer(Modifier.height(40.dp))
+        Gap(40.dp)
         Text(Copy.BREATHE_TITLE, style = MaterialTheme.typography.headlineLarge)
         Text(Copy.BREATHE_SUB, color = Palette.Muted, modifier = Modifier.padding(top = 8.dp))
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -96,31 +96,28 @@ private fun BreatherScreen(r: CoverRequest.Breather, onClose: () -> Unit, onOpen
         Text(Copy.opensToday(name, r.opensToday), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
         Text(Copy.STILL_WANT, color = Palette.Muted, modifier = Modifier.padding(top = 4.dp, bottom = 32.dp))
         BigButton(Copy.close(name), onClick = onClose)
-        Spacer(Modifier.height(12.dp))
+        Gap()
         BigButton(Copy.openIn(name, left), enabled = left == 0, outlined = true, onClick = onOpen)
     }
 }
 
 @Composable
-private fun BlockScreen(r: CoverRequest.Block, onClose: () -> Unit, earn: (OverrideTarget, String, ChallengeKind) -> Unit) {
+private fun BlockScreen(r: CoverRequest.Block, onClose: () -> Unit, earn: Earn) {
     val context = LocalContext.current
     val engine = context.engine
     val name = remember(r.pkg) { context.catalog.label(r.pkg) }
-    val state = engine.state.collectAsStateValue()
-    val day = Time.day(engine.time(), engine.env.zone)
-    val limit = if (r.reason == BlockReason.DailyTotal) Limits.totalMin(state, day) else Limits.appMin(state, day, r.pkg)
+    val state = rememberState()
+    val limit = Limits.behind(r.reason, state, Time.day(engine.time(), engine.env.zone), r.pkg)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(24.dp))
+        Gap(24.dp)
         AppIcon(r.pkg, 64.dp)
-        Spacer(Modifier.height(24.dp))
+        Gap(24.dp)
         Text(Copy.blockTitle(r.reason, name, limit, state.rules.groupOf(r.pkg)?.second?.name), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
         Text(Copy.blockBody(r.reason, r.opensAgainAt, engine.env.zone), color = Palette.Muted, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp, bottom = 24.dp))
         BigButton(Copy.close(name), onClick = onClose)
         if (r.reason == BlockReason.Banned) {
-            Spacer(Modifier.height(12.dp))
-            BigButton(Copy.UNINSTALL, outlined = true) {
-                context.startActivity(android.content.Intent(android.content.Intent.ACTION_DELETE, android.net.Uri.parse("package:${r.pkg}")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
+            Gap()
+            BigButton(Copy.UNINSTALL, outlined = true) { context.startActivity(uninstallIntent(r.pkg)) }
         } else {
             HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(vertical = 24.dp))
             val target = if (r.reason == BlockReason.Lockdown) OverrideTarget.Lockdown else OverrideTarget.App(r.pkg)
@@ -130,20 +127,19 @@ private fun BlockScreen(r: CoverRequest.Block, onClose: () -> Unit, earn: (Overr
 }
 
 @Composable
-private fun GuardScreen(r: CoverRequest.Guard, onBack: () -> Unit, earn: (OverrideTarget, String, ChallengeKind) -> Unit) {
-    val context = LocalContext.current
-    val state = context.engine.state.collectAsStateValue()
+private fun GuardScreen(r: CoverRequest.Guard, onBack: () -> Unit, earn: Earn) {
+    val state = rememberState()
     var picking by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(64.dp))
+        Gap(64.dp)
         Text("🛡", fontSize = 56.sp)
-        Spacer(Modifier.height(16.dp))
+        Gap(16.dp)
         Text(Copy.GUARD_TITLE, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
         Text(Copy.GUARD_BODY, color = Palette.Muted, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 16.dp))
         Text(Copy.looserWait(state.rules.loosenDelayMin), color = Palette.Muted, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(32.dp))
+        Gap(32.dp)
         BigButton(Copy.GO_BACK, onClick = onBack)
-        Spacer(Modifier.height(12.dp))
+        Gap()
         if (!picking) {
             BigButton(Copy.EARN, outlined = true, enabled = r.canOverride) { picking = true }
             Text(Copy.overridesLeftLine(r.overridesLeft, Bank.Rules), color = Palette.Dim, modifier = Modifier.padding(top = 16.dp))
@@ -154,18 +150,20 @@ private fun GuardScreen(r: CoverRequest.Guard, onBack: () -> Unit, earn: (Overri
 }
 
 @Composable
-private fun ChallengePicker(target: OverrideTarget, what: String, left: Int?, onCancel: () -> Unit, earn: (OverrideTarget, String, ChallengeKind) -> Unit) {
-    val state = LocalContext.current.engine.state.collectAsStateValue()
+private fun ChallengePicker(target: OverrideTarget, what: String, onCancel: () -> Unit, earn: Earn) {
+    val engine = LocalContext.current.engine
+    val state = rememberState()
+    val left = Core.overridesLeft(state, engine.env, engine.time(), target.bank)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Spacer(Modifier.height(32.dp))
+        Gap(32.dp)
         ChallengeChoices(target, what, left, state.rules.overrides, earn)
-        Spacer(Modifier.height(24.dp))
+        Gap(24.dp)
         BigButton(Copy.CANCEL, outlined = true, onClick = onCancel)
     }
 }
 
 @Composable
-private fun ChallengeChoices(target: OverrideTarget, what: String, left: Int?, settings: OverrideSettings, earn: (OverrideTarget, String, ChallengeKind) -> Unit) {
+private fun ChallengeChoices(target: OverrideTarget, what: String, left: Int?, settings: OverrideSettings, earn: Earn) {
     Column(Modifier.fillMaxWidth()) {
         Text(Copy.NEED_MORE, style = MaterialTheme.typography.titleMedium)
         Text(Copy.earnOverride(left, target.bank), color = Palette.Muted, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
@@ -174,19 +172,25 @@ private fun ChallengeChoices(target: OverrideTarget, what: String, left: Int?, s
                 CardBox(Modifier.padding(bottom = 10.dp), onClick = { earn(target, what, k) }) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(36.dp).clip(CircleShape).background(Palette.AccentDark), contentAlignment = Alignment.Center) {
-                            Text(when (k) { ChallengeKind.Reason -> "✎"; ChallengeKind.Slider -> "↔"; ChallengeKind.TapOrder -> "#" }, color = Palette.Accent, fontWeight = FontWeight.Bold)
+                            Text(symbol(k), color = Palette.Accent, fontWeight = FontWeight.Bold)
                         }
                         Column(Modifier.padding(start = 14.dp).weight(1f)) {
                             Text(Copy.challengeName(k), fontWeight = FontWeight.SemiBold)
-                            Text(Copy.challengeHint(k, settings), style = MaterialTheme.typography.bodySmall, color = Palette.Muted)
+                            Hint(Copy.challengeHint(k, settings))
                         }
                         Text("›", color = Palette.Dim, fontSize = 22.sp)
                     }
                 }
             }
-            Text(Copy.CHOOSE_TIME_AFTER, color = Palette.Dim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+            Hint(Copy.CHOOSE_TIME_AFTER, Modifier.padding(top = 8.dp), Palette.Dim)
         }
     }
+}
+
+private fun symbol(k: ChallengeKind) = when (k) {
+    ChallengeKind.Reason -> "✎"
+    ChallengeKind.Slider -> "↔"
+    ChallengeKind.TapOrder -> "#"
 }
 
 @Composable
@@ -194,18 +198,18 @@ private fun ChooseTimeScreen(what: String, target: OverrideTarget, onUnlock: (In
     var minutes by remember { mutableIntStateOf(15) }
     var custom by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        Spacer(Modifier.height(48.dp))
+        Gap(48.dp)
         Text(Copy.CHALLENGE_DONE, style = MaterialTheme.typography.headlineMedium)
         Text(Copy.PICK_ANY, color = Palette.Muted, modifier = Modifier.padding(top = 8.dp, bottom = 24.dp))
         Text(Copy.UNLOCK_FOR, style = MaterialTheme.typography.titleMedium)
         Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (m in listOf(15, 30, 60)) {
-                FilterChip(selected = !custom && minutes == m, onClick = { custom = false; minutes = m }, label = { Text(Copy.minutes(m.toLong())) })
+                FilterChip(selected = !custom && minutes == m, onClick = { custom = false; minutes = m }, label = { Text(Copy.minutes(m)) })
             }
             FilterChip(selected = custom, onClick = { custom = true }, label = { Text(Copy.OTHER) })
         }
         if (custom) {
-            Text(Copy.minutes(minutes.toLong()), style = MaterialTheme.typography.titleLarge, color = Palette.Accent)
+            Text(Copy.minutes(minutes), style = MaterialTheme.typography.titleLarge, color = Palette.Accent)
             Slider(minutes.toFloat(), { minutes = (it / 5).toInt() * 5 }, valueRange = 5f..240f)
         }
         Spacer(Modifier.weight(1f))
@@ -218,6 +222,3 @@ private fun ChooseTimeScreen(what: String, target: OverrideTarget, onUnlock: (In
         BigButton(label) { onUnlock(minutes) }
     }
 }
-
-@Composable
-internal fun <T> kotlinx.coroutines.flow.StateFlow<T>.collectAsStateValue(): T = collectAsState().value
