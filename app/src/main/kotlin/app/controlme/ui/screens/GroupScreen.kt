@@ -47,22 +47,20 @@ fun GroupScreen(id: String, back: () -> Unit, avg: Map<String, Long> = emptyMap(
 
         if (g.rules.group == Group.Controlled) {
             SectionLabel(Copy.HOW_THE_LIMIT_WORKS)
-            CardBox {
+            RowsCard {
                 RadioRow(Copy.SHARED, Copy.SHARED_HELP, g.mode == GroupMode.Shared) { set(g.copy(mode = GroupMode.Shared)) }
-                LineDivider()
                 RadioRow(Copy.EACH_APP, Copy.EACH_APP_HELP, g.mode == GroupMode.EachApp) { set(g.copy(mode = GroupMode.EachApp)) }
             }
         }
 
         SectionLabel(Copy.APPS_IN_GROUP)
-        CardBox {
+        RowsCard {
             // Apps in the group may not be installed, but they still belong on the list.
             val members = apps.filter { it.pkg in g.apps } + (g.apps - apps.map { it.pkg }.toSet()).map { AppInfo(it, it) }
             if (members.isEmpty()) Text(Copy.NO_APPS_IN_GROUP, color = Palette.Muted, modifier = Modifier.padding(16.dp))
-            Divided(members) { app ->
+            for (app in members) {
                 MemberRow(app, avg[app.pkg], ownRules = state.rules.app(app.pkg).group != Group.Normal) { set(g.copy(apps = g.apps - app.pkg)) }
             }
-            LineDivider()
             TextButton({ adding = true }, Modifier.padding(horizontal = 8.dp)) { Text(Copy.ADD_APPS) }
         }
 
@@ -74,9 +72,8 @@ fun GroupScreen(id: String, back: () -> Unit, avg: Map<String, Long> = emptyMap(
 
     if (renaming) RenameDialog(g.name, { renaming = false }) { set(g.copy(name = it)) }
     if (adding) AddAppsDialog(apps, state.rules, id, { adding = false }) { set(g.copy(apps = g.apps + it)) }
-    if (deleting) ConfirmDialog(Copy.DELETE_GROUP_TITLE, Copy.DELETE_GROUP_BODY, Copy.DELETE, onDismiss = { deleting = false }) {
-        context.edit(Edit.SetGroup(id, null))
-        back()
+    if (deleting) AppDialog(Copy.DELETE_GROUP_TITLE, { deleting = false }, Copy.DELETE, { context.edit(Edit.SetGroup(id, null)); back() }) {
+        Text(Copy.DELETE_GROUP_BODY)
     }
 }
 
@@ -97,13 +94,9 @@ private fun MemberRow(app: AppInfo, avgMs: Long?, ownRules: Boolean, onRemove: (
 @Composable
 fun RenameDialog(name: String, onDismiss: () -> Unit, title: String = Copy.RENAME, onSet: (String) -> Unit) {
     var text by remember { mutableStateOf(name) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { OutlinedTextField(text, { text = it }, label = { Text(Copy.GROUP_NAME) }, singleLine = true) },
-        confirmButton = { TextButton({ onDismiss(); onSet(text.trim()) }, enabled = text.isNotBlank()) { Text(Copy.SAVE) } },
-        dismissButton = { TextButton(onDismiss) { Text(Copy.CANCEL) } },
-    )
+    AppDialog(title, onDismiss, Copy.SAVE, { onSet(text.trim()) }, enabled = text.isNotBlank()) {
+        OutlinedTextField(text, { text = it }, label = { Text(Copy.GROUP_NAME) }, singleLine = true)
+    }
 }
 
 /**
@@ -118,33 +111,25 @@ private fun AddAppsDialog(apps: List<AppInfo>, rules: Rules, groupId: String, on
     val choices = rules.addChoices(apps.map { it.pkg }, groupId, others).toSet()
     val shown = apps.filter { it.pkg in choices }.matching(query)
     val moving = chosen.count { rules.groupOf(it) != null }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(Copy.ADD_APPS.removePrefix("+ ")) },
-        text = {
-            Column {
-                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text(Copy.SEARCH) }, singleLine = true)
-                CheckRow(Copy.SHOW_APPS_IN_OTHER_GROUPS, others, Modifier.padding(vertical = 4.dp)) { others = it }
-                if (shown.isEmpty()) Hint(if (query.isBlank()) Copy.NO_APPS_TO_ADD else Copy.NO_MATCHES, Modifier.padding(vertical = 12.dp))
-                LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    items(shown, key = { it.pkg }) { a ->
-                        val toggle = { chosen = chosen.toggle(a.pkg) }
-                        Row(Modifier.fillMaxWidth().clickable(onClick = toggle).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(a.pkg in chosen, { toggle() })
-                            AppIcon(a.pkg, 28.dp)
-                            Column(Modifier.padding(start = 8.dp)) {
-                                Text(a.label)
-                                rules.groupOf(a.pkg)?.let { (_, from) -> Hint(Copy.movesFrom(from.name), color = Palette.Warn) }
-                            }
-                        }
+    AppDialog(Copy.ADD_APPS.removePrefix("+ "), onDismiss, Copy.ADD, { onAdd(chosen) }, enabled = chosen.isNotEmpty()) {
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text(Copy.SEARCH) }, singleLine = true)
+        CheckRow(Copy.SHOW_APPS_IN_OTHER_GROUPS, others, Modifier.padding(vertical = 4.dp)) { others = it }
+        if (shown.isEmpty()) Hint(if (query.isBlank()) Copy.NO_APPS_TO_ADD else Copy.NO_MATCHES, Modifier.padding(vertical = 12.dp))
+        LazyColumn(Modifier.heightIn(max = 360.dp)) {
+            items(shown, key = { it.pkg }) { a ->
+                val toggle = { chosen = chosen.toggle(a.pkg) }
+                Row(Modifier.fillMaxWidth().clickable(onClick = toggle).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(a.pkg in chosen, { toggle() })
+                    AppIcon(a.pkg, 28.dp)
+                    Column(Modifier.padding(start = 8.dp)) {
+                        Text(a.label)
+                        rules.groupOf(a.pkg)?.let { (_, from) -> Hint(Copy.movesFrom(from.name), color = Palette.Warn) }
                     }
                 }
-                if (moving > 0) Hint(Copy.willMove(moving), Modifier.padding(top = 8.dp), Palette.Warn)
             }
-        },
-        confirmButton = { TextButton({ onDismiss(); onAdd(chosen) }, enabled = chosen.isNotEmpty()) { Text(Copy.ADD) } },
-        dismissButton = { TextButton(onDismiss) { Text(Copy.CANCEL) } },
-    )
+        }
+        if (moving > 0) Hint(Copy.willMove(moving), Modifier.padding(top = 8.dp), Palette.Warn)
+    }
 }
 
 /** The apps whose name contains [query]. */

@@ -38,7 +38,7 @@ private sealed interface Stage {
 private typealias Earn = (OverrideTarget, what: String, ChallengeKind) -> Unit
 
 @Composable
-fun CoverScreen(request: CoverRequest, onLeave: () -> Unit, onFinish: () -> Unit) {
+fun CoverScreen(request: Cover, onLeave: () -> Unit, onFinish: () -> Unit) {
     val engine = LocalContext.current.engine
     var stage by remember(request) { mutableStateOf<Stage>(Stage.Main) }
     val earn: Earn = { target, what, kind -> stage = Stage.Challenge(kind, target, what) }
@@ -53,13 +53,13 @@ fun CoverScreen(request: CoverRequest, onLeave: () -> Unit, onFinish: () -> Unit
     ) {
         when (val s = stage) {
             Stage.Main -> when (request) {
-                is CoverRequest.Breather -> BreatherScreen(request, onLeave) {
+                is Effect.Breather -> BreatherScreen(request, onLeave) {
                     engine.send { Event.BreatherDone(request.pkg, it) }
                     onFinish()
                 }
-                is CoverRequest.Block -> BlockScreen(request, onLeave, earn)
-                is CoverRequest.Guard -> GuardScreen(request, onLeave, earn)
-                is CoverRequest.Earn -> ChallengePicker(request.target, request.what, onLeave, earn)
+                is Effect.Block -> BlockScreen(request, onLeave, earn)
+                is Effect.Guard -> GuardScreen(request, onLeave, earn)
+                is Cover.Earn -> ChallengePicker(request.target, request.what, onLeave, earn)
             }
             is Stage.Challenge -> ChallengeScreen(s.kind, s.what, onCancel = onLeave) {
                 // A waiting change starts for good, so there's no time to choose.
@@ -72,7 +72,7 @@ fun CoverScreen(request: CoverRequest, onLeave: () -> Unit, onFinish: () -> Unit
 }
 
 @Composable
-private fun BreatherScreen(r: CoverRequest.Breather, onClose: () -> Unit, onOpen: () -> Unit) {
+private fun BreatherScreen(r: Effect.Breather, onClose: () -> Unit, onOpen: () -> Unit) {
     val context = LocalContext.current
     val name = remember(r.pkg) { context.catalog.label(r.pkg) }
     var left by remember(r) { mutableIntStateOf(r.seconds) }
@@ -102,7 +102,7 @@ private fun BreatherScreen(r: CoverRequest.Breather, onClose: () -> Unit, onOpen
 }
 
 @Composable
-private fun BlockScreen(r: CoverRequest.Block, onClose: () -> Unit, earn: Earn) {
+private fun BlockScreen(r: Effect.Block, onClose: () -> Unit, earn: Earn) {
     val context = LocalContext.current
     val engine = context.engine
     val name = remember(r.pkg) { context.catalog.label(r.pkg) }
@@ -127,7 +127,7 @@ private fun BlockScreen(r: CoverRequest.Block, onClose: () -> Unit, earn: Earn) 
 }
 
 @Composable
-private fun GuardScreen(r: CoverRequest.Guard, onBack: () -> Unit, earn: Earn) {
+private fun GuardScreen(r: Effect.Guard, onBack: () -> Unit, earn: Earn) {
     val state = rememberState()
     var picking by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {

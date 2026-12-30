@@ -69,10 +69,8 @@ private fun SingleAppsView(go: (Route) -> Unit) {
                 singleLine = true, shape = RoundedCornerShape(24.dp),
             )
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(filter == null, { filter = null }, { Text(Copy.ALL) })
-                for (g in GROUP_ORDER) {
-                    FilterChip(filter == g, { filter = if (filter == g) null else g }, { Text("${groupLabel(g)} ${counts[g] ?: 0}") })
-                }
+                Chip(Copy.ALL, filter == null) { filter = null }
+                for (g in GROUP_ORDER) Chip("${Copy.kindName(g)} ${counts[g] ?: 0}", filter == g) { filter = g.takeIf { filter != g } }
             }
         }
         for (g in GROUP_ORDER) {

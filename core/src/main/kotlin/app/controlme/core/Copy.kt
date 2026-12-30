@@ -57,7 +57,6 @@ object Copy {
     private fun bankCount(b: Bank, n: Int) = "$n ${if (b == Bank.Apps) "app" else "rule"} override${if (n == 1) "" else "s"}"
     fun gap(ms: Long) = "ControlMe was off for ${duration(ms)} today. Time in that gap wasn't counted."
     const val NO_LIMIT = "No limit"
-    const val NOT_COUNTED = "Not counted"
 
     // Parts of apps
     const val PARTS = "Parts of apps"
@@ -401,15 +400,6 @@ object Copy {
     const val STEP_DOWN_PLAN = "Step-down plan"
     const val ON_THIS_APP_S_LIMIT = "On: this app's limit drops each week"
     const val OFF_LOWER_THIS_APP_S = "Off: lower this app's limit each week"
-    const val NO_RULES = "No rules"
-    const val CONTROLLED = "Controlled"
-    const val BANNED = "Banned"
-    const val ESSENTIAL = "Essential"
-    const val THIS_APP_HAS_NO_RULES = "This app has no rules. Its time counts toward your daily total."
-    const val YOU_CHOOSE_HOW_THIS_APP = "You choose how this app can be used."
-    const val CONTROLME_BLOCKS_THIS_APP_AND = "ControlMe blocks this app and asks you to uninstall it."
-    const val THIS_APP_S_TIME_DOESN = "This app's time doesn't count toward your daily total."
-    const val THIS_APP_ALWAYS_OPENS_EVEN = "This app always opens, even during sleep lockdown."
     const val SEARCH_APPS = "Search apps"
     const val ALL = "All"
     const val SLEEP_LOCKDOWN = "Sleep lockdown"
@@ -538,6 +528,25 @@ object Copy {
     const val GROUP_TOOLS = "Phone tools"
     const val GROUP_MUSIC = "Music and podcasts"
 
+    // Kinds of rules
+    fun kindName(g: Group) = when (g) {
+        Group.Normal -> "No rules"
+        Group.Controlled -> "Controlled"
+        Group.Banned -> "Banned"
+        Group.NotCounted -> "Not counted"
+        Group.Essential -> "Essential"
+    }
+    /** What a kind of rule does, for one app or for a group of apps. */
+    fun kindHelp(g: Group, forGroup: Boolean) = when (g) {
+        Group.Normal -> if (forGroup) "These apps have no rules. Their time counts toward your daily total."
+            else "This app has no rules. Its time counts toward your daily total."
+        Group.Controlled -> "You choose how ${if (forGroup) "these apps" else "this app"} can be used."
+        Group.Banned -> if (forGroup) "ControlMe blocks these apps and asks you to uninstall them."
+            else "ControlMe blocks this app and asks you to uninstall it."
+        Group.NotCounted -> "${if (forGroup) "Time in these apps" else "This app's time"} doesn't count toward your daily total."
+        Group.Essential -> "${if (forGroup) "These apps always open" else "This app always opens"}, even during sleep lockdown."
+    }
+
     // App groups
     fun graceNote(endsAt: Long, zone: ZoneId, delayMin: Int) =
         "Until ${dayAndTime(endsAt, zone)}, every change starts right away. After that, looser rules wait ${minutes(delayMin)}."
@@ -545,11 +554,6 @@ object Copy {
     fun followsGroup(name: String) = "This app follows $name's rules. Set its own rules below to replace them."
     fun ownRulesReplace(name: String) = "This app's own rules replace $name's rules."
     const val OWN_RULES = "This app's own rules"
-    const val GROUP_HELP_NORMAL = "These apps have no rules. Their time counts toward your daily total."
-    const val GROUP_HELP_CONTROLLED = "You choose how these apps can be used."
-    const val GROUP_HELP_BANNED = "ControlMe blocks these apps and asks you to uninstall them."
-    const val GROUP_HELP_NOT_COUNTED = "Time in these apps doesn't count toward your daily total."
-    const val GROUP_HELP_ESSENTIAL = "These apps always open, even during sleep lockdown."
     const val GROUPS = "Groups"
     const val ADD_A_GROUP = "+ Add a group"
     const val NEW_GROUP = "New group"
@@ -615,7 +619,6 @@ object Copy {
     const val W_STEP_TITLE = "Get there step by step"
     fun stepToward(fromMin: Int, goalMin: Int) =
         "Start at ${minutes(StepDown.roundedUp(fromMin))} and drop 10% each week until you reach ${minutes(goalMin)}."
-    const val W_LOCKDOWN_TITLE = "Sleep lockdown"
     const val W_LOCKDOWN_SUB = "Put your phone to bed when you do."
     const val W_BEDTIME = "Bedtime to wake-up"
     const val W_LOCKDOWN_NO_ESSENTIAL = "Only essential apps open during lockdown. Your phone app always works."

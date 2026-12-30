@@ -46,13 +46,17 @@ fun LockdownScreen(back: () -> Unit) {
             }
         }
         Gap()
-        CardBox { ReminderRow(lockdown.remindBeforeMin) { set(lockdown.copy(remindBeforeMin = it)) } }
+        CardBox {
+            NumberRule(
+                Copy.REMIND_ME_BEFORE, lockdown.remindBeforeMin, 30, 5..120, 5, Copy::remindBefore, Copy::minutes, off = Copy.NO_REMINDER, subColor = Palette.Muted,
+            ) { set(lockdown.copy(remindBeforeMin = it)) }
+        }
 
         SectionLabel(Copy.APPS_THAT_STILL_OPEN)
         val essential = rules.appsTreatedAs(Group.Essential).sortedBy(context.catalog::label)
-        CardBox {
+        RowsCard {
             if (essential.isEmpty()) Text(Copy.NO_ESSENTIAL_APPS_YET_YOUR, color = Palette.Muted, modifier = Modifier.padding(16.dp))
-            Divided(essential) { AppName(it, Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) }
+            for (pkg in essential) AppName(pkg, Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
         }
         TextButton({ adding = true }) { Text(Copy.ADD_AN_APP) }
         Text(Copy.EMERGENCY, color = Palette.Ok, modifier = Modifier.padding(8.dp))
@@ -63,7 +67,14 @@ fun LockdownScreen(back: () -> Unit) {
     if (editTimes) WindowDialog(Copy.LOCKDOWN_TIMES, lockdown.window, { editTimes = false }) { set(lockdown.copy(window = it)) }
     if (adding) {
         val choices = rememberApps().map { it.pkg }.filter { rules.effective(it).group != Group.Essential }
-        AddEssentialDialog(choices, { adding = false }) { context.edit(Edit.SetApp(it, AppRules(group = Group.Essential))) }
+        AppDialog(Copy.ADD_AN_ESSENTIAL_APP, { adding = false }) {
+            LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                items(choices) { pkg ->
+                    val add = { adding = false; context.edit(Edit.SetApp(pkg, AppRules(group = Group.Essential))) }
+                    AppName(pkg, Modifier.fillMaxWidth().clickable(onClick = add).padding(vertical = 8.dp))
+                }
+            }
+        }
     }
 }
 
@@ -86,35 +97,9 @@ private fun TimeOfDay(label: String, minute: Int, modifier: Modifier) = Column(m
 }
 
 @Composable
-private fun ReminderRow(minutes: Int?, onSet: (Int?) -> Unit) {
-    var picking by remember { mutableStateOf(false) }
-    val on = minutes != null
-    SwitchRow(Copy.REMIND_ME_BEFORE, minutes?.let(Copy::remindBefore) ?: Copy.NO_REMINDER, on, onClick = if (on) ({ picking = true }) else null) {
-        onSet(if (it) 30 else null)
-    }
-    if (picking) NumberDialog(Copy.REMIND_ME_BEFORE, minutes, 5..120, 5, Copy::minutes, NoneChoice(Copy.OFF) { onSet(null) }, { picking = false }, onSet)
-}
-
-@Composable
 private fun AppName(pkg: String, modifier: Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         AppIcon(pkg, 28.dp)
         Text(LocalContext.current.catalog.label(pkg), Modifier.padding(start = 12.dp))
     }
-}
-
-@Composable
-private fun AddEssentialDialog(choices: List<String>, onDismiss: () -> Unit, onAdd: (String) -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(Copy.ADD_AN_ESSENTIAL_APP) },
-        text = {
-            LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                items(choices) { pkg ->
-                    AppName(pkg, Modifier.fillMaxWidth().clickable { onDismiss(); onAdd(pkg) }.padding(vertical = 8.dp))
-                }
-            }
-        },
-        confirmButton = { TextButton(onDismiss) { Text(Copy.CANCEL) } },
-    )
 }

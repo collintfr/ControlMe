@@ -42,15 +42,11 @@ fun SettingsScreen(protection: Protection.Status, go: (Route) -> Unit) {
 private fun ProtectionCard(p: Protection.Status, guard: Boolean, go: (Route) -> Unit) {
     val context = LocalContext.current
     val open: (Intent) -> Unit = { context.startActivity(it) }
-    CardBox {
+    RowsCard {
         StatusRow(Copy.ACCESSIBILITY, p.accessibility, Copy.NEEDED_TO_SEE_WHICH_APP) { Protection.openAccessibility(context) }
-        LineDivider()
         StatusRow(Copy.DEVICE_ADMIN, p.admin, Copy.STOPS_CONTROLME_FROM_BEING_UNINSTALLED) { open(Protection.adminIntent(context)) }
-        LineDivider()
         StatusRow(Copy.NOTIFICATIONS, p.notifications, Copy.FOR_BREAK_REMINDERS_AND_LOCKDOWN) { go(Route.Setup) }
-        LineDivider()
         StatusRow(Copy.BATTERY, p.battery, Copy.KEEPS_ANDROID_FROM_STOPPING_CONTROLME) { open(Protection.batteryIntent(context)) }
-        LineDivider()
         SwitchRow(Copy.GUARD_CONTROLME_IN_SETTINGS, Copy.COVERS_CONTROLME_S_PAGES_IN, guard) { context.edit(Edit.SetGuard(it)) }
     }
 }
@@ -67,21 +63,16 @@ private fun RulesCard(state: State, go: (Route) -> Unit) {
     val context = LocalContext.current
     val r = state.rules
     @Composable fun Link(title: String, sub: String, to: Route) = SettingRow(title, sub, Palette.Accent, { go(to) })
-    CardBox {
+    RowsCard {
         DelayRow(r.loosenDelayMin) { context.edit(Edit.SetLoosenDelay(it)) }
-        LineDivider()
         Core.graceEndsAt(state, rememberNow())?.let { ends ->
             SwitchRow(Copy.GRACE_PERIOD, Copy.graceUntil(ends, context.engine.env.zone), true) { context.edit(Edit.SetGrace(false)) }
-            LineDivider()
         }
         val setBreak: (Int?) -> Unit = { context.edit(Edit.SetBreakReminder(it)) }
         NumberRow(Copy.BREAK_REMINDER_FOR_ALL_APPS, r.breakReminderMin, 5..120, 5, Copy::every, NoneChoice(Copy.OFF) { setBreak(null) }, onSet = setBreak)
-        LineDivider()
         Link(Copy.SLEEP_LOCKDOWN, if (r.lockdown.enabled) Copy.span(r.lockdown.window) else Copy.OFF, Route.Lockdown)
-        LineDivider()
         val parts = (Feed.entries + null).count { Feeds.rules(r, it).active }
         Link(Copy.PARTS, if (parts == 0) Copy.OFF else Copy.ruleCount(parts), Route.Parts)
-        LineDivider()
         Link(Copy.ESSENTIAL_APPS, Copy.appCount(r.appsTreatedAs(Group.Essential).size), Route.Lockdown)
     }
 }
@@ -96,24 +87,18 @@ private fun DelayRow(delayMin: Int, onSet: (Int) -> Unit) {
 
 @Composable
 private fun OverridesCard(o: OverrideSettings, onSet: (OverrideSettings) -> Unit) {
-    CardBox {
-        for (b in Bank.entries) {
-            BudgetRow(b, o.budget(b)) { onSet(o.withBudget(b, it)) }
-            LineDivider()
-        }
+    RowsCard {
+        for (b in Bank.entries) BudgetRow(b, o.budget(b)) { onSet(o.withBudget(b, it)) }
         Column(Modifier.padding(16.dp)) {
             Text(Copy.WAYS_TO_EARN_ONE)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (k in ChallengeKind.entries) {
-                    FilterChip(k in o.kinds, { onSet(o.copy(kinds = o.kinds.toggle(k))) }, { Text(Copy.challengeName(k).substringBefore(" ")) })
+                    Chip(Copy.challengeName(k).substringBefore(" "), k in o.kinds) { onSet(o.copy(kinds = o.kinds.toggle(k))) }
                 }
             }
         }
-        LineDivider()
         NumberRow(Copy.SLIDER_ROUNDS, o.sliderRounds, 1..15, 1, Copy::rounds, sub = "${o.sliderRounds}") { onSet(o.copy(sliderRounds = it)) }
-        LineDivider()
         NumberRow(Copy.TAP_IN_ORDER_ROUNDS, o.tapRounds, 1..8, 1, Copy::rounds, sub = "${o.tapRounds}") { onSet(o.copy(tapRounds = it)) }
-        LineDivider()
         NumberRow(Copy.REASON_LENGTH, o.reasonWords, 50..400, 10, Copy::words) { onSet(o.copy(reasonWords = it)) }
     }
 }
@@ -164,6 +149,6 @@ private fun ResetCard(state: State) {
     if (asking) {
         val startsNow = Core.changesStartNow(state, rememberNow())
         val body = if (startsNow) Copy.RESET_NOW_BODY else Copy.resetWaitBody(state.rules.loosenDelayMin)
-        ConfirmDialog(Copy.RESET_CONFIRM_TITLE, body, Copy.RESET, Palette.Bad, { asking = false }) { context.edit(Edit.ResetAll) }
+        AppDialog(Copy.RESET_CONFIRM_TITLE, { asking = false }, Copy.RESET, { context.edit(Edit.ResetAll) }, actionColor = Palette.Bad) { Text(body) }
     }
 }

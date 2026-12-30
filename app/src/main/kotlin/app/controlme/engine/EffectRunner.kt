@@ -3,12 +3,12 @@ package app.controlme.engine
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import app.controlme.core.Copy
+import app.controlme.core.Cover
 import app.controlme.core.Effect
 import app.controlme.core.Limits
 import app.controlme.core.Time
 import app.controlme.service.GuardService
 import app.controlme.ui.cover.CoverActivity
-import app.controlme.ui.cover.CoverRequest
 import app.controlme.widget.Widgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -29,7 +29,7 @@ class EffectRunner(private val context: Context, private val engine: Engine, pri
      * so the app still closes, and shows the reason in a notification. [fallback] gives its title and text;
      * null means nothing needs to close, like for the breather.
      */
-    private fun cover(r: CoverRequest, fallback: (() -> Pair<String, String>)? = null) {
+    private fun cover(r: Cover, fallback: (() -> Pair<String, String>)? = null) {
         val asked = System.currentTimeMillis()
         CoverActivity.show(context, r)
         if (fallback == null) return
@@ -47,15 +47,15 @@ class EffectRunner(private val context: Context, private val engine: Engine, pri
     private fun run(e: Effect) {
         val zone = engine.env.zone
         when (e) {
-            is Effect.Breather -> cover(CoverRequest.Breather(e.pkg, e.seconds, e.opensToday))
+            is Effect.Breather -> cover(e)
             // Show the cover on top of the app. Don't press Home first: after Home, Android blocks
             // new screens for a few seconds, so the cover often wouldn't show.
-            is Effect.Block -> cover(CoverRequest.Block(e.pkg, e.reason, e.opensAgainAt, e.overridesLeft, e.canOverride)) {
+            is Effect.Block -> cover(e) {
                 blockTitle(e) to Copy.blockBody(e.reason, e.opensAgainAt, zone)
             }
             is Effect.BlockFeed -> GuardService.instance?.blockFeed(e, Copy.feedBlockTitle(e.feed, e.story), Copy.feedBlockBody(e.block, zone))
             is Effect.AllowFeed -> GuardService.instance?.allowFeed(e)
-            is Effect.Guard -> cover(CoverRequest.Guard(e.overridesLeft, e.canOverride)) { Copy.GUARD_FALLBACK_TITLE to Copy.GUARD_FALLBACK_BODY }
+            is Effect.Guard -> cover(e) { Copy.GUARD_FALLBACK_TITLE to Copy.GUARD_FALLBACK_BODY }
             is Effect.Launch -> context.packageManager.getLaunchIntentForPackage(e.pkg)?.let(context::startNewTask)
             is Effect.BreakReminder -> notify(Notice.Break, Copy.TIME_FOR_A_BREAK, Copy.breakReminder(catalog.label(e.pkg), e.minutes))
             is Effect.LockdownSoon -> notify(Notice.Lockdown, Copy.SLEEP_LOCKDOWN_SOON, Copy.lockdownSoon(e.startsAt, zone))

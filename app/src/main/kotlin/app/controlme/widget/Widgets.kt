@@ -67,7 +67,7 @@ object Widgets {
 }
 
 /** What the widgets show, read once before they draw. */
-private class WidgetData(context: Context) {
+internal class WidgetData(context: Context) {
     val zone: ZoneId = context.engine.env.zone
     val today: Today = with(context.engine) { Summary.today(env, state.value, time()) }
     val apps: List<Pair<String, AppUse>> = today.trackedApps.take(MAX_APPS).map { context.catalog.label(it.pkg) to it }
@@ -103,17 +103,23 @@ private fun RingWithTime(d: WidgetData, size: Dp) {
     }
 }
 
-/** A ring with your time left. It starts at 1 x 1, and grows when you resize it. */
-class SmallWidget : GlanceAppWidget() {
+/** Reads today's numbers, then draws. */
+abstract class TodayWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val data = WidgetData(context)
-        provideContent { Small(data) }
+        provideContent { Draw(data) }
     }
 
     @Composable
-    private fun Small(d: WidgetData) {
+    internal abstract fun Draw(d: WidgetData)
+}
+
+/** A ring with your time left. It starts at 1 x 1, and grows when you resize it. */
+class SmallWidget : TodayWidget() {
+    @Composable
+    override fun Draw(d: WidgetData) {
         val room = minOf(LocalSize.current.width, LocalSize.current.height)
         val big = room >= 100.dp
         Box(
@@ -133,16 +139,9 @@ class SmallWidget : GlanceAppWidget() {
 }
 
 /** Your ring and a list of today's apps that scrolls. It starts at 2 x 2. A narrow one puts the ring above the list; a wide or short one puts them side by side. */
-class MediumWidget : GlanceAppWidget() {
-    override val sizeMode = SizeMode.Exact
-
-    override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val data = WidgetData(context)
-        provideContent { Medium(data) }
-    }
-
+class MediumWidget : TodayWidget() {
     @Composable
-    private fun Medium(d: WidgetData) {
+    override fun Draw(d: WidgetData) {
         val (width, room) = LocalSize.current.let { it.width to it.height }
         // Android can't make a widget shorter than 1 home screen row, and rows can be much taller than the ring.
         // At 1 row, the card is only as tall as the ring, and the rest of the row stays see-through.

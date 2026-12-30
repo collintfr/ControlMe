@@ -14,12 +14,8 @@ import app.controlme.core.State
 import app.controlme.engine
 import app.controlme.engine.AppInfo
 import app.controlme.engine.UsageHistory
-import app.controlme.ui.CardBox
-import app.controlme.ui.Gap
-import app.controlme.ui.Hint
-import app.controlme.ui.InfoNote
+import app.controlme.ui.*
 import app.controlme.ui.cover.CoverActivity
-import app.controlme.ui.cover.CoverRequest
 import app.controlme.ui.theme.Palette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -98,15 +94,13 @@ fun PendingCards(pending: List<PendingChange>) {
     val context = LocalContext.current
     for (p in pending) {
         val what = Copy.describe(p.edit, context.catalog::label)
-        CardBox(Modifier.padding(vertical = 6.dp), color = Palette.WarnBg) {
-            Column(Modifier.padding(16.dp)) {
-                Text(Copy.WAITING, color = Palette.Warn, style = MaterialTheme.typography.labelMedium)
-                Text(what, modifier = Modifier.padding(top = 4.dp))
-                Hint(Copy.startsAt(p.effectiveAt, context.engine.env.zone))
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton({ context.engine.send { Event.CancelPending(p.id, it) } }) { Text(Copy.CANCEL, color = Palette.Warn) }
-                    TextButton({ CoverActivity.show(context, CoverRequest.Earn(OverrideTarget.Pending(p.id), what)) }) { Text(Copy.START_NOW) }
-                }
+        PaddedCard(Modifier.padding(vertical = 6.dp), color = Palette.WarnBg) {
+            Text(Copy.WAITING, color = Palette.Warn, style = MaterialTheme.typography.labelMedium)
+            Text(what, modifier = Modifier.padding(top = 4.dp))
+            Hint(Copy.startsAt(p.effectiveAt, context.engine.env.zone))
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ context.engine.send { Event.CancelPending(p.id, it) } }) { Text(Copy.CANCEL, color = Palette.Warn) }
+                TextButton({ CoverActivity.show(context, Cover.Earn(OverrideTarget.Pending(p.id), what)) }) { Text(Copy.START_NOW) }
             }
         }
     }

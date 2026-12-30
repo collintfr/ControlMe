@@ -10,20 +10,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import app.controlme.catalog
@@ -92,15 +94,40 @@ fun CardBox(modifier: Modifier = Modifier, color: Color = Palette.Surface, onCli
     )
 }
 
-/** Draws each item with a line between them. */
+/** A card whose content has the usual margins. */
 @Composable
-fun <T> Divided(items: List<T>, row: @Composable (T) -> Unit) = items.forEachIndexed { i, item ->
-    if (i > 0) LineDivider()
-    row(item)
+fun PaddedCard(modifier: Modifier = Modifier, color: Color = Palette.Surface, gap: Dp = 0.dp, content: @Composable ColumnScope.() -> Unit) =
+    CardBox(modifier, color) { Column(Modifier.padding(16.dp), Arrangement.spacedBy(gap), content = content) }
+
+/** A card of [Rows]. */
+@Composable
+fun RowsCard(modifier: Modifier = Modifier, rows: @Composable () -> Unit) = CardBox(modifier) { Rows(rows) }
+
+/** Stacks rows, with a line between them. */
+@Composable
+fun Rows(rows: @Composable () -> Unit) {
+    var lines by remember { mutableStateOf(emptyList<Int>()) }
+    val draw = Modifier.drawBehind {
+        val inset = 16.dp.toPx()
+        for (y in lines) drawRect(Palette.Line, Offset(inset, y.toFloat()), Size(size.width - 2 * inset, 1.dp.roundToPx().toFloat()))
+    }
+    Layout(rows, draw) { children, limits ->
+        val placed = children.map { it.measure(limits.copy(minHeight = 0)) }
+        val ends = placed.runningFold(0) { y, row -> y + row.height + 1.dp.roundToPx() }
+        lines = ends.drop(1).dropLast(1).map { it - 1.dp.roundToPx() }
+        layout(limits.maxWidth, limits.constrainHeight(ends.last() - 1.dp.roundToPx())) {
+            placed.zip(ends) { row, y -> row.placeRelative(0, y) }
+        }
+    }
 }
 
+/** Choices that wrap onto more lines when they don't fit. */
 @Composable
-fun LineDivider() = HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(horizontal = 16.dp))
+fun Chips(modifier: Modifier = Modifier, gap: Dp = 8.dp, chips: @Composable () -> Unit) =
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(gap)) { chips() }
+
+@Composable
+fun Chip(text: String, selected: Boolean, onClick: () -> Unit) = FilterChip(selected, onClick, { Text(text) })
 
 @Composable
 fun InfoNote(text: String, color: Color = Palette.Accent) {
@@ -127,7 +154,6 @@ fun BigButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = tr
 }
 
 /** Two or more views side by side. Tap one to switch to it. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Tabs(labels: List<String>, selected: Int, modifier: Modifier = Modifier, onPick: (Int) -> Unit) {
     SingleChoiceSegmentedButtonRow(modifier.fillMaxWidth()) {

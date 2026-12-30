@@ -23,7 +23,7 @@ fun AppRulesScreen(pkg: String, go: (Route) -> Unit, back: () -> Unit) {
     val inGroup = state.rules.groupOf(pkg)
 
     ScrollingScreen {
-        ScreenTitle(label, groupLabel(state.rules.effective(pkg).group), onBack = back)
+        ScreenTitle(label, Copy.kindName(state.rules.effective(pkg).group), onBack = back)
         inGroup?.let { (id, g) ->
             LinkCard(
                 Copy.inGroup(g.name), if (own.group == Group.Normal) Copy.followsGroup(g.name) else Copy.ownRulesReplace(g.name),

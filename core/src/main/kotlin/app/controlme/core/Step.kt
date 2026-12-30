@@ -58,17 +58,24 @@ sealed interface OverrideTarget {
     @Serializable data class Pending(val id: Long) : OverrideTarget
 }
 
+/** What the cover screen can show. */
+@Serializable
+sealed interface Cover {
+    /** Start a challenge straight away, for example to end lockdown early or start a waiting change now. */
+    @Serializable data class Earn(val target: OverrideTarget, val what: String) : Cover
+}
+
 /** Something the shell must do. */
 sealed interface Effect {
-    data class Breather(val pkg: String, val seconds: Int, val opensToday: Int) : Effect
-    data class Block(
+    @Serializable data class Breather(val pkg: String, val seconds: Int, val opensToday: Int) : Effect, Cover
+    @Serializable data class Block(
         val pkg: String,
         val reason: BlockReason,
         val opensAgainAt: Long?,
         val overridesLeft: Int?,
         val canOverride: Boolean,
-    ) : Effect
-    data class Guard(val overridesLeft: Int?, val canOverride: Boolean) : Effect
+    ) : Effect, Cover
+    @Serializable data class Guard(val overridesLeft: Int?, val canOverride: Boolean) : Effect, Cover
     /** Close the feed, but leave the rest of the app open. */
     data class BlockFeed(val feed: Feed, val story: Boolean, val message: Boolean, val block: FeedBlock) : Effect
     /** Let the feed play, and ask again within [checkInMs]. */

@@ -38,7 +38,7 @@ fun KindHeader(kind: Group, count: Int, modifier: Modifier = Modifier) {
     val color = groupColor(kind)
     Row(modifier.fillMaxWidth().padding(start = 4.dp, top = 28.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(10.dp).clip(CircleShape).background(color))
-        Text(groupLabel(kind), style = MaterialTheme.typography.titleMedium, color = color, modifier = Modifier.padding(start = 10.dp))
+        Text(Copy.kindName(kind), style = MaterialTheme.typography.titleMedium, color = color, modifier = Modifier.padding(start = 10.dp))
         Hint("$count", Modifier.padding(horizontal = 10.dp))
         HorizontalDivider(Modifier.weight(1f), color = color.copy(alpha = 0.35f))
     }

@@ -32,13 +32,11 @@ private fun Step(
     n: Int, title: String, why: String, done: Boolean, required: Boolean,
     extra: (@Composable () -> Unit)? = null, onClick: () -> Unit,
 ) {
-    CardBox(Modifier.padding(vertical = 6.dp)) {
-        Column(Modifier.padding(16.dp)) {
-            Text("$n. $title" + if (required) "" else Copy.RECOMMENDED, fontWeight = FontWeight.SemiBold)
-            Hint(why, Modifier.padding(vertical = 6.dp))
-            if (done) Text(Copy.ON, color = Palette.Ok) else OutlinedButton(onClick) { Text(Copy.TURN_ON) }
-            extra?.invoke()
-        }
+    PaddedCard(Modifier.padding(vertical = 6.dp)) {
+        Text("$n. $title" + if (required) "" else Copy.RECOMMENDED, fontWeight = FontWeight.SemiBold)
+        Hint(why, Modifier.padding(vertical = 6.dp))
+        if (done) Text(Copy.ON, color = Palette.Ok) else OutlinedButton(onClick) { Text(Copy.TURN_ON) }
+        extra?.invoke()
     }
 }
 

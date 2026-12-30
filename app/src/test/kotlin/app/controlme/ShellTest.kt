@@ -1,5 +1,6 @@
 package app.controlme
 
+import android.content.Intent
 import android.view.accessibility.AccessibilityEvent
 import androidx.test.core.app.ApplicationProvider
 import app.controlme.core.*
@@ -34,15 +35,7 @@ class ShellTest {
 
     /** The picker often has no icon, so ControlMe must ask Android for it by what it does. */
     @Test fun thePhonesFilePickerIsNeverBlocked() {
-        val picker = android.content.pm.ResolveInfo().apply {
-            activityInfo = android.content.pm.ActivityInfo().apply {
-                packageName = "com.maker.picker"; name = "Pick"
-                applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = "com.maker.picker"; flags = android.content.pm.ApplicationInfo.FLAG_SYSTEM }
-            }
-        }
-        val pm = org.robolectric.Shadows.shadowOf(ctx.packageManager)
-        pm.installPackage(android.content.pm.PackageInfo().apply { packageName = "com.maker.picker"; applicationInfo = picker.activityInfo.applicationInfo })
-        pm.addResolveInfoForIntent(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE), picker)
+        ctx.installFake("com.maker.picker", system = true, handles = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE))
         val env = app.controlme.engine.AppCatalog(ctx).env()
         for (p in listOf("com.maker.picker", "com.google.android.documentsui")) {
             assertEquals(true, p in env.alwaysAllowed)

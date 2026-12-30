@@ -1,9 +1,5 @@
 package app.controlme
 
-import android.content.Intent
-import android.content.pm.ActivityInfo
-import android.content.pm.ApplicationInfo
-import android.content.pm.ResolveInfo
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -24,7 +20,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** Opens and closes screens the way you would, to check that each one opens with the right app, group, or feed. */
@@ -40,14 +35,6 @@ class NavigationTest {
         ctx.engine.replaceState(State(rules = rules, setupDoneAt = 0, newApps = newApps))
         val status = Protection.Status(accessibility = ready, admin = ready, notifications = true, battery = true, installUpdates = true)
         compose.setContent { ControlMeTheme { Screens(status) {} } }
-    }
-
-    private fun install(pkg: String) {
-        val app = ApplicationInfo().apply { packageName = pkg }
-        val main = ActivityInfo().apply { packageName = pkg; name = "Main"; applicationInfo = app }
-        shadowOf(ctx.packageManager).addResolveInfoForIntent(
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), ResolveInfo().apply { activityInfo = main },
-        )
     }
 
     /** Finds one part of the screen. Waits for it, because app lists load in the background. */
@@ -81,7 +68,7 @@ class NavigationTest {
     }
 
     @Test fun oneFeedAndAllFeedsBothOpen() {
-        install(SNAPCHAT)
+        ctx.installFake(SNAPCHAT)
         start()
         tab(Copy.SETTINGS)
         tap(Copy.PARTS)

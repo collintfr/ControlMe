@@ -75,40 +75,29 @@ private fun AppPlans(state: State, today: Int, go: (Route) -> Unit) {
     val catalog = LocalContext.current.catalog
     val controlled = state.rules.apps.filterValues { it.group == Group.Controlled }.keys.sortedBy(catalog::label)
     if (controlled.isEmpty()) Text(Copy.SET_AN_APP_TO_CONTROLLED, color = Palette.Muted, modifier = Modifier.padding(8.dp))
-    CardBox {
-        Divided(controlled) { pkg ->
+    RowsCard {
+        for (pkg in controlled) {
             val sub = state.rules.appPlans[pkg]?.let { Copy.planNow(StepDown.limitOn(it, today, state.plans[Limits.appKey(pkg)]), it.floorMin) }
             SettingRow(catalog.label(pkg), sub ?: Copy.NO_PLAN, onClick = { go(Route.AppPlan(pkg)) }) { AppIcon(pkg, 28.dp) }
         }
     }
 }
 
-private enum class StepKind(val title: String, val help: String) {
-    Percent(Copy.STEP_PERCENT, Copy.STEP_PERCENT_HELP),
-    Minutes(Copy.STEP_MINUTES, Copy.STEP_MINUTES_HELP),
-    Pace(Copy.STEP_PACE, Copy.STEP_PACE_HELP),
-}
-
-private fun kindOf(a: StepAmount) = when (a) {
-    is StepAmount.Percent -> StepKind.Percent
-    is StepAmount.Minutes -> StepKind.Minutes
-    StepAmount.Pace -> StepKind.Pace
-}
-
-private fun firstAmount(k: StepKind) = when (k) {
-    StepKind.Percent -> StepAmount.Percent(10)
-    StepKind.Minutes -> StepAmount.Minutes(15)
-    StepKind.Pace -> StepAmount.Pace
+private enum class StepKind(val title: String, val help: String, val first: StepAmount) {
+    Percent(Copy.STEP_PERCENT, Copy.STEP_PERCENT_HELP, StepAmount.Percent(10)),
+    Minutes(Copy.STEP_MINUTES, Copy.STEP_MINUTES_HELP, StepAmount.Minutes(15)),
+    Pace(Copy.STEP_PACE, Copy.STEP_PACE_HELP, StepAmount.Pace),
 }
 
 @Composable
-private fun StepKindPicker(current: StepKind, onPick: (StepKind) -> Unit) =
-    Divided(StepKind.entries) { k -> RadioRow(k.title, k.help, k == current) { if (k != current) onPick(k) } }
+private fun StepKindPicker(current: StepKind, onPick: (StepKind) -> Unit) {
+    for (k in StepKind.entries) RadioRow(k.title, k.help, k == current) { if (k != current) onPick(k) }
+}
 
 @Composable
 private fun PlanEditor(plan: StepDownPlan?, record: PlanRecord?, today: Int, startDefault: Int, onChange: (StepDownPlan?) -> Unit) {
     if (plan == null) return NewPlan { kind ->
-        onChange(StepDownPlan(startDefault, today, firstAmount(kind), (startDefault / 2).coerceAtLeast(15), Time.dow(today + 1), 3))
+        onChange(StepDownPlan(startDefault, today, kind.first, (startDefault / 2).coerceAtLeast(15), Time.dow(today + 1), 3))
     }
     val limitNow = StepDown.limitOn(plan, today, record)
     val finish = StepDown.finishDay(plan, record, today)
@@ -117,12 +106,10 @@ private fun PlanEditor(plan: StepDownPlan?, record: PlanRecord?, today: Int, sta
     // Every change starts from the limit you have now, so it only affects the steps ahead.
     val change: (StepDownPlan.() -> StepDownPlan) -> Unit = { onChange(StepDown.fromToday(plan, record, today).it()) }
 
-    CardBox {
-        Column(Modifier.padding(16.dp)) {
-            Hint(Copy.DAILY_LIMIT_BY_WEEK)
-            PlanChart(Summary.planWeeks(plan, record, today), today, plan.floorMin)
-            if (pace) Hint(Copy.PACE_CHART_NOTE)
-        }
+    PaddedCard {
+        Hint(Copy.DAILY_LIMIT_BY_WEEK)
+        PlanChart(Summary.planWeeks(plan, record, today), today, plan.floorMin)
+        if (pace) Hint(Copy.PACE_CHART_NOTE)
     }
     if (next != null) {
         val (day, min) = next
@@ -134,36 +121,35 @@ private fun PlanEditor(plan: StepDownPlan?, record: PlanRecord?, today: Int, sta
         Text(Copy.YOU_VE_REACHED_YOUR_STOPPING, color = Palette.Ok, modifier = Modifier.padding(vertical = 12.dp))
     }
     SectionLabel(Copy.HOW_TO_STEP_DOWN)
-    CardBox { StepKindPicker(kindOf(plan.amount)) { change { copy(amount = firstAmount(it)) } } }
+    val kind = StepKind.entries.first { it.first::class == plan.amount::class }
+    RowsCard { StepKindPicker(kind) { change { copy(amount = it.first) } } }
     Gap()
-    CardBox {
+    RowsCard {
         PlanRow(Copy.START_AT, plan.startMin, 15..720, 5, Copy::minutes, Copy::aDay) { change { copy(startMin = it) } }
-        LineDivider()
-        when (val amount = plan.amount) {
-            is StepAmount.Percent -> {
-                PlanRow(Copy.STEP_DOWN_BY, amount.pct, 1..50, 1, { Copy.eachWeek("$it%") }) { change { copy(amount = StepAmount.Percent(it)) } }
-                LineDivider()
-            }
-            is StepAmount.Minutes -> {
-                PlanRow(Copy.STEP_DOWN_BY, amount.min, 1..120, 1, { Copy.eachWeek(Copy.minutes(it)) }) { change { copy(amount = StepAmount.Minutes(it)) } }
-                LineDivider()
-                if (finish != null && next != null) {
-                    val weeksLeft = ((finish - today + 6) / 7).coerceAtLeast(1)
-                    fun perWeek(weeks: Int) = StepDown.minutesFor(limitNow, plan.floorMin, weeks)
-                    PlanRow(Copy.FINISH_IN, weeksLeft, 1..52, 1, { "${Copy.weeks(it)} · ${Copy.eachWeek(Copy.minutes(perWeek(it)))}" }, Copy::weeks) {
-                        change { copy(amount = StepAmount.Minutes(perWeek(it))) }
-                    }
-                    LineDivider()
+        val amount = plan.amount
+        if (amount is StepAmount.Percent) {
+            PlanRow(Copy.STEP_DOWN_BY, amount.pct, 1..50, 1, { Copy.eachWeek("$it%") }) { change { copy(amount = StepAmount.Percent(it)) } }
+        }
+        if (amount is StepAmount.Minutes) {
+            PlanRow(Copy.STEP_DOWN_BY, amount.min, 1..120, 1, { Copy.eachWeek(Copy.minutes(it)) }) { change { copy(amount = StepAmount.Minutes(it)) } }
+            if (finish != null && next != null) {
+                val weeksLeft = ((finish - today + 6) / 7).coerceAtLeast(1)
+                fun perWeek(weeks: Int) = StepDown.minutesFor(limitNow, plan.floorMin, weeks)
+                PlanRow(Copy.FINISH_IN, weeksLeft, 1..52, 1, { "${Copy.weeks(it)} · ${Copy.eachWeek(Copy.minutes(perWeek(it)))}" }, Copy::weeks) {
+                    change { copy(amount = StepAmount.Minutes(perWeek(it))) }
                 }
             }
-            StepAmount.Pace -> {}
         }
         PlanRow(Copy.STOP_AT, plan.floorMin, 0..600, 5, Copy::minutes, Copy::aDay) { change { copy(floorMin = it) } }
-        LineDivider()
         PlanRow(Copy.STEP_DOWN_DAY, plan.stepDow, 1..7, 1, { Copy.dayNames[it - 1] }) { change { copy(stepDow = it) } }
     }
     Gap()
-    CardBox { PauseRow(plan.pauseIfOverDays) { change { copy(pauseIfOverDays = it) } } }
+    CardBox {
+        NumberRule(
+            Copy.PAUSE_IF_I_GO_OVER, plan.pauseIfOverDays, 3, 1..7, 1, Copy::pauseHelp, Copy::days,
+            off = Copy.KEEP_STEPPING_DOWN_EVEN_IF, dialogTitle = Copy.PAUSE_AFTER_THIS_MANY_DAYS, subColor = Palette.Muted,
+        ) { change { copy(pauseIfOverDays = it) } }
+    }
     TextButton({ onChange(null) }, Modifier.padding(top = 8.dp)) { Text(Copy.STOP_THIS_PLAN, color = Palette.Muted) }
 }
 
@@ -172,12 +158,13 @@ private fun PlanEditor(plan: StepDownPlan?, record: PlanRecord?, today: Int, sta
 private fun NewPlan(onStart: (StepKind) -> Unit) {
     var kind by rememberSaveable { mutableStateOf(StepKind.Percent) }
     CardBox {
-        Column(Modifier.padding(16.dp)) {
-            Text(Copy.STEP_DOWN_A_LITTLE_EACH, fontWeight = FontWeight.SemiBold)
-            Hint(Copy.YOUR_LIMIT_DROPS_ON_THE, Modifier.padding(top = 8.dp))
+        Rows {
+            Column(Modifier.padding(16.dp)) {
+                Text(Copy.STEP_DOWN_A_LITTLE_EACH, fontWeight = FontWeight.SemiBold)
+                Hint(Copy.YOUR_LIMIT_DROPS_ON_THE, Modifier.padding(top = 8.dp))
+            }
+            StepKindPicker(kind) { kind = it }
         }
-        LineDivider()
-        StepKindPicker(kind) { kind = it }
         Button({ onStart(kind) }, Modifier.padding(16.dp)) { Text(Copy.START_A_PLAN) }
     }
     Gap()
@@ -188,16 +175,6 @@ private fun NewPlan(onStart: (StepKind) -> Unit) {
 @Composable
 private fun PlanRow(title: String, value: Int, range: IntRange, step: Int, format: (Int) -> String, label: (Int) -> String = format, onSet: (Int) -> Unit) =
     NumberRow(title, value, range, step, format, sub = label(value), subColor = Palette.Muted, onSet = onSet)
-
-@Composable
-private fun PauseRow(days: Int?, onSet: (Int?) -> Unit) {
-    var picking by remember { mutableStateOf(false) }
-    val on = days != null
-    SwitchRow(Copy.PAUSE_IF_I_GO_OVER, days?.let(Copy::pauseHelp) ?: Copy.KEEP_STEPPING_DOWN_EVEN_IF, on, onClick = if (on) ({ picking = true }) else null) {
-        onSet(if (it) 3 else null)
-    }
-    if (picking) NumberDialog(Copy.PAUSE_AFTER_THIS_MANY_DAYS, days, 1..7, 1, Copy::days, onDismiss = { picking = false }, onSet = onSet)
-}
 
 /** A bar for each week's limit, and a green line where the plan stops. */
 @Composable

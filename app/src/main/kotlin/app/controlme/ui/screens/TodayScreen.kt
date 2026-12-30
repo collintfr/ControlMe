@@ -20,7 +20,6 @@ import app.controlme.engine
 import app.controlme.engine.Protection
 import app.controlme.ui.*
 import app.controlme.ui.cover.CoverActivity
-import app.controlme.ui.cover.CoverRequest
 import app.controlme.ui.theme.Palette
 
 /** How many rows show before "Show all." */
@@ -62,7 +61,7 @@ fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit, startByGroup
             if (lockNow != null) {
                 CardBox(Modifier.padding(vertical = 6.dp)) {
                     SettingRow(Copy.LOCKDOWN_ON, Copy.lockdownEnds(lockNow.endsAt, now, zone)) {
-                        TextButton({ CoverActivity.show(context, CoverRequest.Earn(OverrideTarget.Lockdown, "lockdown")) }) { Text(Copy.END_EARLY) }
+                        TextButton({ CoverActivity.show(context, Cover.Earn(OverrideTarget.Lockdown, Copy.LOCKDOWN.lowercase())) }) { Text(Copy.END_EARLY) }
                     }
                 }
             } else if (next != null) {
@@ -94,8 +93,8 @@ fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit, startByGroup
             CardBox {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Text(Copy.OVERRIDES_THIS_WEEK, color = Palette.Muted)
-                    BankRow(Bank.Apps, t.overridesLeft, t.overridesBudget)
-                    BankRow(Bank.Rules, t.ruleOverridesLeft, t.ruleOverridesBudget)
+                    BankRow(Bank.Apps, t.overridesLeft, state.rules.overrides.weeklyBudget)
+                    BankRow(Bank.Rules, t.ruleOverridesLeft, state.rules.overrides.ruleBudget)
                 }
             }
             Gap(24.dp)
@@ -105,17 +104,15 @@ fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit, startByGroup
 
 @Composable
 private fun NewAppsCard(pkgs: List<String>, onSort: () -> Unit, onSkip: () -> Unit) {
-    CardBox(Modifier.padding(vertical = 8.dp)) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                pkgs.take(4).forEach { AppIcon(it, 28.dp); Spacer(Modifier.width(6.dp)) }
-                Text(Copy.newAppsCard(pkgs.size), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 4.dp))
-            }
-            Hint(Copy.NEW_APPS_HELP, Modifier.padding(vertical = 6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onSort) { Text(Copy.SORT_NOW) }
-                TextButton(onSkip) { Text(Copy.NOT_NOW) }
-            }
+    PaddedCard(Modifier.padding(vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            pkgs.take(4).forEach { AppIcon(it, 28.dp); Spacer(Modifier.width(6.dp)) }
+            Text(Copy.newAppsCard(pkgs.size), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 4.dp))
+        }
+        Hint(Copy.NEW_APPS_HELP, Modifier.padding(vertical = 6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onSort) { Text(Copy.SORT_NOW) }
+            TextButton(onSkip) { Text(Copy.NOT_NOW) }
         }
     }
 }
@@ -159,7 +156,7 @@ private fun AppUseRow(a: AppUse, go: (Route) -> Unit) {
     val sub = buildList {
         add(Copy.usedOfLimit(a.usedMs, a.limitMin))
         a.maxOpens?.let { add(Copy.openedOf(a.opens, it)) }
-        if (!a.counts) add(Copy.NOT_COUNTED) else if (a.limitMin == null && a.maxOpens == null) add(Copy.NO_LIMIT)
+        if (!a.counts) add(Copy.kindName(Group.NotCounted)) else if (a.limitMin == null && a.maxOpens == null) add(Copy.NO_LIMIT)
     }.joinToString(" · ")
     UseRow(label, sub, a.limitMin, a.usedMs, onClick = { go(Route.AppRules(a.pkg)) }) { AppIcon(a.pkg, 34.dp) }
 }

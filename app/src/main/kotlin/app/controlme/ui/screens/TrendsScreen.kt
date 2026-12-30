@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -54,27 +53,20 @@ fun TrendsScreen(pkg: String?, go: (Route) -> Unit, back: () -> Unit, startWeeks
         }
         Tabs(listOf(Copy.LAST_14_DAYS, Copy.LAST_8_WEEKS), if (weeks) 1 else 0) { weeks = it == 1 }
         Gap()
-        CardBox {
-            Column(Modifier.padding(16.dp)) {
-                val sel = picked?.let { points.getOrNull(it) } ?: points.last { it.usedMs != null || it == points.last() }
-                Text(Copy.trendPoint(sel, weeks, today), style = MaterialTheme.typography.titleMedium)
-                Hint(sel.limitMin?.let(Copy::trendLimit) ?: Copy.TAP_A_BAR)
-                UseChart(points, weeks, today, points.indexOf(sel)) { picked = it }
-                if (points.any { it.limitMin != null }) Hint(Copy.TREND_LIMIT_KEY)
-            }
+        PaddedCard {
+            val sel = picked?.let { points.getOrNull(it) } ?: points.last { it.usedMs != null || it == points.last() }
+            Text(Copy.trendPoint(sel, weeks, today), style = MaterialTheme.typography.titleMedium)
+            Hint(sel.limitMin?.let(Copy::trendLimit) ?: Copy.TAP_A_BAR)
+            UseChart(points, weeks, today, points.indexOf(sel)) { picked = it }
+            if (points.any { it.limitMin != null }) Hint(Copy.TREND_LIMIT_KEY)
         }
         if (pkg == null) {
             val changes = remember(state.usage, state.rules, today) { Trends.appChanges(state, env, today).take(6) }
             if (changes.isNotEmpty()) {
                 SectionLabel(Copy.BIGGEST_CHANGES)
-                CardBox {
-                    Divided(changes) { a ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.padding(start = 16.dp)) { AppIcon(a.pkg, 32.dp) }
-                            SettingRow(context.catalog.label(a.pkg), Copy.appWas(a), onClick = { go(Route.Trends(a.pkg)) }) {
-                                Text(Copy.changeShort(a.changeMs), fontWeight = FontWeight.SemiBold)
-                            }
-                        }
+                RowsCard {
+                    for (a in changes) SettingRow(context.catalog.label(a.pkg), Copy.appWas(a), onClick = { go(Route.Trends(a.pkg)) }, icon = a.pkg) {
+                        Text(Copy.changeShort(a.changeMs), fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

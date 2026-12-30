@@ -28,9 +28,7 @@ data class Today(
     val lockdownNow: LockdownWindow?,
     val lockdownNext: LockdownWindow?,
     val overridesLeft: Int?,
-    val overridesBudget: Int?,
     val ruleOverridesLeft: Int?,
-    val ruleOverridesBudget: Int?,
     val gapTodayMs: Long,
     val pending: List<PendingChange>,
 ) {
@@ -60,9 +58,7 @@ object Summary {
             lockdownNow = Lockdowns.current(s.rules.lockdown, at, env.zone)?.takeUnless { Gate.hasGrant(s, GrantTarget.Lockdown, at) },
             lockdownNext = Lockdowns.next(s.rules.lockdown, at, env.zone),
             overridesLeft = Core.overridesLeft(s, env, at, Bank.Apps),
-            overridesBudget = s.rules.overrides.weeklyBudget,
             ruleOverridesLeft = Core.overridesLeft(s, env, at, Bank.Rules),
-            ruleOverridesBudget = s.rules.overrides.ruleBudget,
             gapTodayMs = gap,
             pending = s.pending.sortedBy { it.effectiveAt },
         )

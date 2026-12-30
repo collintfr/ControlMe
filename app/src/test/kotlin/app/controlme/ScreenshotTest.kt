@@ -1,10 +1,5 @@
 package app.controlme
 
-import android.content.Intent
-import android.content.pm.ActivityInfo
-import android.content.pm.ApplicationInfo
-import android.content.pm.PackageInfo
-import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,7 +16,6 @@ import app.controlme.core.*
 import app.controlme.engine.Protection
 import app.controlme.ui.Route
 import app.controlme.ui.cover.ChallengeScreen
-import app.controlme.ui.cover.CoverRequest
 import app.controlme.ui.cover.CoverScreen
 import app.controlme.ui.screens.*
 import app.controlme.ui.theme.ControlMeTheme
@@ -61,15 +55,7 @@ class ScreenshotTest {
     @Before fun seed() {
         // Draw with the mockup colors, so the pictures match docs/mockups.
         Palette.use(Colors.Mockups)
-        val pm = shadowOf(ctx.packageManager)
-        for ((pkg, label) in apps) {
-            val ai = ApplicationInfo().apply { packageName = pkg; nonLocalizedLabel = label; flags = 0 }
-            pm.installPackage(PackageInfo().apply { packageName = pkg; applicationInfo = ai })
-            pm.addResolveInfoForIntent(
-                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
-                ResolveInfo().apply { activityInfo = ActivityInfo().apply { packageName = pkg; name = "$pkg.Main"; applicationInfo = ai } },
-            )
-        }
+        for ((pkg, label) in apps) ctx.installFake(pkg, label)
         val e = ctx.engine
         val now = e.time()
         val day = Time.day(now, e.env.zone)
@@ -113,6 +99,8 @@ class ScreenshotTest {
 
     private val ready = Protection.Status(accessibility = true, admin = true, notifications = true, battery = false, installUpdates = false)
 
+    private fun save(file: String, bmp: Bitmap) = File(out, file).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+
     private fun shot(name: String, content: @Composable () -> Unit) {
         compose.setContent {
             ControlMeTheme { Box(Modifier.fillMaxSize().background(Palette.Bg)) { content() } }
@@ -121,7 +109,7 @@ class ScreenshotTest {
         val root = compose.activity.window.decorView
         val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         root.draw(android.graphics.Canvas(bmp))
-        File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        save("$name.png", bmp)
     }
 
     @Test fun today() = shot("01-today") { TodayScreen(ready, {}) }
@@ -157,7 +145,7 @@ class ScreenshotTest {
         shadowOf(android.os.Looper.getMainLooper()).idle()
         val bmp = Bitmap.createBitmap((w * d).toInt(), (h * d).toInt(), Bitmap.Config.ARGB_8888)
         v.draw(android.graphics.Canvas(bmp))
-        File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        save("$name.png", bmp)
     }
     @Test fun widgetWide() = widget("40-widget-wide", 330, 70, medium = true)
     @Test fun widgetWideLocked() = widget("41-widget-wide-lockdown", 330, 70, medium = true, locked = true)
@@ -176,7 +164,7 @@ class ScreenshotTest {
     @Test fun greenToday() { green(); useToday(); shot("60-green-today") { TodayScreen(ready, {}) } }
     @Test fun greenGroups() { green(); shot("61-green-groups") { AppsScreen({}, avg) } }
     @Test fun greenCover() { green(); shot("62-green-block") {
-        CoverScreen(CoverRequest.Block("com.reddit.frontpage", BlockReason.GroupLimit, ctx.engine.time() + 5 * Time.HOUR, 2, true), {}, {})
+        CoverScreen(Effect.Block("com.reddit.frontpage", BlockReason.GroupLimit, ctx.engine.time() + 5 * Time.HOUR, 2, true), {}, {})
     } }
     @Test fun greenWidget() { green(); widget("63-green-widget", 165, 185, medium = true) }
 
@@ -195,7 +183,7 @@ class ScreenshotTest {
         val bmp = Bitmap.createBitmap(216, 108, Bitmap.Config.ARGB_8888)
         android.graphics.Canvas(bmp).let { mono.draw(it); notice.draw(it) }
         org.junit.Assert.assertEquals(0xFF00FF00.toInt(), bmp.getPixel(54 + 19, 54 - 18))
-        File(out, "17-themed-icons.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        save("17-themed-icons.png", bmp)
     }
     @Test fun widgetTiny() = widget("43-widget-small", 70, 70, medium = false)
     @Test fun widgetTinyLocked() = widget("44-widget-small-lockdown", 70, 70, medium = false, locked = true)
@@ -239,22 +227,22 @@ class ScreenshotTest {
         }
     }
     @Test fun appRules() = shot("03-app-rules") { AppRulesScreen(YT, {}, {}) }
-    @Test fun breather() = shot("04-breather") { CoverScreen(CoverRequest.Breather("com.reddit.frontpage", 60, 4), {}, {}) }
+    @Test fun breather() = shot("04-breather") { CoverScreen(Effect.Breather("com.reddit.frontpage", 60, 4), {}, {}) }
     @Test fun timesUp() = shot("05-times-up") {
-        CoverScreen(CoverRequest.Block("com.android.chrome", BlockReason.DailyTotal, ctx.engine.time() + 3 * Time.HOUR, 2, true), {}, {})
+        CoverScreen(Effect.Block("com.android.chrome", BlockReason.DailyTotal, ctx.engine.time() + 3 * Time.HOUR, 2, true), {}, {})
     }
     @Test fun reason() = shot("06-reason") { Box(Modifier.padding(24.dp)) { ChallengeScreen(ChallengeKind.Reason, "YouTube", {}, {}) } }
     @Test fun slider() = shot("07-slider") { Box(Modifier.padding(24.dp)) { ChallengeScreen(ChallengeKind.Slider, "YouTube", {}, {}) } }
     @Test fun tap() = shot("08-tap") { Box(Modifier.padding(24.dp)) { ChallengeScreen(ChallengeKind.TapOrder, "YouTube", {}, {}) } }
     @Test fun lockdownBlock() = shot("09-lockdown-block") {
-        CoverScreen(CoverRequest.Block("com.reddit.frontpage", BlockReason.Lockdown, ctx.engine.time() + 7 * Time.HOUR, 2, true), {}, {})
+        CoverScreen(Effect.Block("com.reddit.frontpage", BlockReason.Lockdown, ctx.engine.time() + 7 * Time.HOUR, 2, true), {}, {})
     }
     @Test fun lockdownSchedule() = shot("10-lockdown-schedule") { LockdownScreen {} }
     @Test fun plan() = shot("11-plan") { PlanScreen(null, {}, {}) }
     @Test fun settings() = shot("12-settings") { SettingsScreen(ready) {} }
-    @Test fun guard() = shot("13-guard") { CoverScreen(CoverRequest.Guard(2, true), {}, {}) }
+    @Test fun guard() = shot("13-guard") { CoverScreen(Effect.Guard(2, true), {}, {}) }
     @Test fun banned() = shot("14-banned") {
-        CoverScreen(CoverRequest.Block("com.zhiliaoapp.musically", BlockReason.Banned, null, 2, false), {}, {})
+        CoverScreen(Effect.Block("com.zhiliaoapp.musically", BlockReason.Banned, null, 2, false), {}, {})
     }
     @Test fun setup() = shot("15-setup") { SetupScreen(ready.copy(accessibility = false, admin = false), {}, {}) }
 
@@ -270,7 +258,7 @@ class ScreenshotTest {
     @Test fun wWelcome() = shot("20-setup-welcome", page { app.controlme.ui.setup.WelcomePage() })
     @Test fun wUsage() = shot("21-setup-usage", page { app.controlme.ui.setup.UsagePage(true, 190 * Time.MINUTE) {} })
     @Test fun wGroups() = shot("22-setup-groups", page {
-        app.controlme.ui.setup.GroupsPage(sample, rememberApps(), avg, onOpen = {}, onAdd = {}) { _, _ -> }
+        app.controlme.ui.setup.GroupsPage(sample, rememberApps(), avg, onSort = {}, onOpen = {})
     })
     @Test fun wGroup() = shot("23-group") { GroupScreen("social", {}, avg) }
     private fun withFeeds() {
@@ -301,7 +289,7 @@ class ScreenshotTest {
     @Test fun wSpeed() = shot("27-setup-speed", page { app.controlme.ui.setup.SpeedPage(60, true, {}, {}) })
     @Test fun wDone() = shot("28-setup-done", page { app.controlme.ui.setup.DonePage(sample) })
     @Test fun wSort() = shot("30-setup-sort") {
-        app.controlme.ui.setup.SortOneByOne(listOf(YT, "com.reddit.frontpage", "com.android.chrome"), sample, rememberApps(), avg, {}, { _, _ -> }, { _, _ -> })
+        app.controlme.ui.setup.SortOneByOne(listOf(YT, "com.reddit.frontpage", "com.android.chrome"), sample, rememberApps(), avg) {}
     }
     @Test fun wPicker() = shot("31-group-picker") {
         androidx.compose.foundation.layout.Column(Modifier.padding(top = 24.dp).background(Palette.Surface)) {
@@ -309,7 +297,7 @@ class ScreenshotTest {
         }
     }
     @Test fun groupBlock() = shot("29-group-limit") {
-        CoverScreen(CoverRequest.Block("com.reddit.frontpage", BlockReason.GroupLimit, ctx.engine.time() + 5 * Time.HOUR, 2, true), {}, {})
+        CoverScreen(Effect.Block("com.reddit.frontpage", BlockReason.GroupLimit, ctx.engine.time() + 5 * Time.HOUR, 2, true), {}, {})
     }
 
     /** The launcher icon, then the themed (monochrome) icon in 2 launcher tints. */
@@ -326,6 +314,6 @@ class ScreenshotTest {
         layer(R.drawable.ic_launcher_fg, 0, 0xFF0E1014.toInt(), null)
         layer(R.drawable.ic_launcher_mono, size, 0xFFDCE3F5.toInt(), 0xFF2E3B5B.toInt())
         layer(R.drawable.ic_launcher_mono, size * 2, 0xFF2E3B5B.toInt(), 0xFFDCE3F5.toInt())
-        File(out, "16-icons.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        save("16-icons.png", bmp)
     }
 }
