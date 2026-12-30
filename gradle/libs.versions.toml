@@ -40,6 +40,7 @@ glance-material3 = { module = "androidx.glance:glance-material3", version.ref = 
 work = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
+okhttp-mockwebserver = { module = "com.squareup.okhttp3:mockwebserver3", version.ref = "okhttp" }
 semver = { module = "io.github.z4kn4fein:semver", version.ref = "semver" }
 timber = { module = "com.jakewharton.timber:timber", version.ref = "timber" }
 junit = { module = "junit:junit", version.ref = "junit" }
