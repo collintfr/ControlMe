@@ -145,11 +145,13 @@ private fun NewAppsCard(pkgs: List<String>, onSort: () -> Unit, onSkip: () -> Un
 @Composable
 private fun TimeRing(t: Today, pace: Boolean) {
     Box(Modifier.fillMaxWidth().height(220.dp).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-        Ring(t.share, Modifier.size(190.dp), color = if (t.share >= 1f) Palette.Warn else Palette.Accent)
+        Ring(t.share, Modifier.size(190.dp), color = if (t.overMs != null) Palette.Bad else Palette.Accent)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(Copy.duration(t.usedMs), style = MaterialTheme.typography.headlineLarge)
             Text(Copy.usedOf(t.limitMin), color = Palette.Muted)
-            t.leftMs?.let { Text(Copy.left(it), color = Palette.Accent, fontWeight = FontWeight.SemiBold) }
+            val over = t.overMs
+            if (over != null) Text(Copy.over(over), color = Palette.Bad, fontWeight = FontWeight.SemiBold)
+            else t.leftMs?.let { Text(Copy.left(it), color = Palette.Accent, fontWeight = FontWeight.SemiBold) }
         }
     }
     t.nextStep?.let { (day, min) ->

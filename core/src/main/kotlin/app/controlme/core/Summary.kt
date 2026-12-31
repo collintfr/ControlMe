@@ -39,6 +39,8 @@ data class Today(
     /** Apps to list by default. Leaves out apps you set to Not counted. */
     val trackedApps: List<AppUse> get() = apps.filter { it.tracked }
     val leftMs: Long? get() = limitMin?.let { maxOf(0L, it * Time.MINUTE - usedMs) }
+    /** Time past your limit. Null while you're under it, or if you have no limit. 0 means you just reached it. */
+    val overMs: Long? get() = limitMin?.let { usedMs - it * Time.MINUTE }?.takeIf { it >= 0 }
     val share: Float get() = limitMin?.let { if (it == 0) 1f else (usedMs.toFloat() / (it * Time.MINUTE)).coerceIn(0f, 1f) } ?: 0f
 }
 

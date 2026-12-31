@@ -462,6 +462,7 @@ class Scenarios : FunSpec({
         open(YOUTUBE); use(20); expectBlocked(YOUTUBE, BlockReason.DailyTotal)
         open(PLANNER); expectOpen(PLANNER); use(10); expectOpen(PLANNER)
         today().usedMs shouldBe 70 * Time.MINUTE
+        Copy.over(today().overMs!!) shouldBe "10m over"
     }
 
     story("27. A home screen you installed: it works without any setup") {

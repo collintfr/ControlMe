@@ -127,8 +127,9 @@ class ScreenshotTest {
     @Test fun todayGroups() = todayShot("01b-today-groups") { Tall { TodayScreen(ready, {}, startByGroup = true) } }
     @Test fun todayApps() = todayShot("01c-today-apps") { Tall { TodayScreen(ready, {}) } }
     /** Draws a widget at [w] x [h] dp, the way a launcher would. */
-    private fun widget(name: String, w: Int, h: Int, medium: Boolean, locked: Boolean = false) {
+    private fun widget(name: String, w: Int, h: Int, medium: Boolean, locked: Boolean = false, prepare: () -> Unit = {}) {
         useToday()
+        prepare()
         val s = ctx.engine.state.value
         val m = Time.minuteOfDay(ctx.engine.time(), ctx.engine.env.zone)
         // Lockdown is either on now, or hours away, at any time of day.
@@ -189,6 +190,19 @@ class ScreenshotTest {
     @Test fun widgetTiny() = widget("43-widget-small", 70, 70, medium = false)
     @Test fun widgetTinyLocked() = widget("44-widget-small-lockdown", 70, 70, medium = false, locked = true)
     @Test fun widgetSmallBig() = widget("45-widget-small-2x2", 150, 150, medium = false)
+
+    /** 1h 12m past a limit. */
+    private fun goOver() = ctx.engine.run {
+        val used = Summary.today(env, state.value, time()).usedMs / Time.MINUTE
+        replaceState(state.value.copy(rules = state.value.rules.copy(totalPlan = null, dailyTotalMin = (used - 72).toInt())))
+    }
+    @Test fun todayOver() { useToday(); goOver(); shot("01d-today-over") { TodayScreen(ready, {}) } }
+    @Test fun widgetOver() = widget("49-widget-over", 165, 185, medium = true) { goOver() }
+    @Test fun widgetWideOver() = widget("49b-widget-over-wide", 330, 70, medium = true) { goOver() }
+    @Test fun widgetTinyOver() = widget("49c-widget-over-small", 70, 70, medium = false) { goOver() }
+    @Test fun widgetBigOver() = widget("49d-widget-over-2x2", 150, 150, medium = false) { goOver() }
+    @Test fun widgetEmergency() = widget("49e-widget-emergency", 165, 185, medium = true) { useEmergency(on = true) }
+    @Test fun widgetTinyEmergency() = widget("49f-widget-emergency-small", 70, 70, medium = false) { useEmergency(on = true) }
 
     private fun history() {
         val s = ctx.engine.state.value

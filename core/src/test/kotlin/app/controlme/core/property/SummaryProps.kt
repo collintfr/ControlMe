@@ -25,6 +25,19 @@ class SummaryProps : FunSpec({
         }
     }
 
+    test("you're either under your limit or over it, and the times add up") {
+        checkAll(Gens.rules, Gens.usage) { r, u ->
+            val t = Summary.today(Gens.env, State(rules = r, usage = u), at)
+            val limit = t.limitMin?.let { it * Time.MINUTE }
+            if (limit == null) { t.overMs shouldBe null; t.leftMs shouldBe null } else {
+                t.usedMs shouldBe limit - t.leftMs!! + (t.overMs ?: 0L)
+                // The ring is full and red at the same moment.
+                (t.overMs != null) shouldBe (t.leftMs == 0L)
+                (t.share == 1f || t.overMs == null) shouldBe true
+            }
+        }
+    }
+
     test("a group's time against its limit matches the time ControlMe enforces") {
         checkAll(Gens.rules, Gens.usage) { r, u ->
             val s = State(rules = r, usage = u)

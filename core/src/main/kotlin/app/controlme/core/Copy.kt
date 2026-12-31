@@ -40,6 +40,7 @@ object Copy {
     // Today
     fun usedOf(limitMin: Int?) = if (limitMin == null) "used today" else "of ${minutes(limitMin)}"
     fun left(ms: Long) = "${duration(ms)} left"
+    fun over(ms: Long) = "${duration(ms)} over"
     /** With [pace], the limit isn't certain yet: it can drop further. */
     fun nextStep(day: Int, min: Int, pace: Boolean) = "Your limit drops to ${minutes(min)}${if (pace) " or less" else ""} on ${date(day)}."
     fun lockdownStarts(at: Long, zone: ZoneId) = "Sleep lockdown starts at ${clock(at, zone)}"
@@ -272,6 +273,7 @@ object Copy {
     const val EMERGENCY_START = "Start the emergency"
     fun emergencyUntil(at: Long, now: Long, zone: ZoneId) =
         "Emergency until ${clock(at, zone)}" + if (Time.day(at, zone) == Time.day(now, zone)) "" else " on ${weekday.format(Time.zoned(at, zone))}"
+    fun widgetEmergencyUntil(at: Long, zone: ZoneId) = "Emergency until ${clock(at, zone)}"
     const val EMERGENCY_ON_BODY = "Every limit is off. Your time is recorded, but it doesn't count."
     const val EMERGENCY_END = "End now"
     const val EMERGENCY_USED = "You've used your emergency"
@@ -528,6 +530,7 @@ object Copy {
     const val LOCKDOWN = "Lockdown"
     const val OPEN_CONTROLME_AND_GO_TO = "Open ControlMe and go to Settings to update."
     const val WIDGET_LEFT = "left"
+    const val WIDGET_OVER = "over"
     const val WIDGET_TODAY = "today"
 
     // Setup: Android 13+ blocks Accessibility for apps from outside the Play Store

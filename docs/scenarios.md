@@ -79,7 +79,7 @@ YouTube has a 30-minute limit, and you use it up. ControlMe blocks YouTube. You 
 Reddit has a 30-minute limit. After 25 minutes, you tap a text box and the keyboard opens. The clock keeps running while you type. 5 minutes later, ControlMe blocks Reddit, even though the keyboard is still open.
 
 ## 26. An essential planner
-Your daily total is 1 hour, and your planner is essential. You use the planner for 40 minutes. ControlMe counts that time, but it doesn't send break reminders. Maps is Not counted, so 30 minutes in Maps adds nothing. After 20 minutes on YouTube, your total is used up and ControlMe blocks YouTube. The planner still opens, and its time still counts.
+Your daily total is 1 hour, and your planner is essential. You use the planner for 40 minutes. ControlMe counts that time, but it doesn't send break reminders. Maps is Not counted, so 30 minutes in Maps adds nothing. After 20 minutes on YouTube, your total is used up and ControlMe blocks YouTube. The planner still opens, and its time still counts. 10 minutes later, Today and the widgets show "10m over" in red.
 
 ## 27. A home screen you installed
 You use a home screen app from the Play Store, and Tailscale. ControlMe sees what they do, and treats them as system apps. They always work and never count, even during lockdown. Firefox and YouTube still follow your rules, even if they came with your phone.
