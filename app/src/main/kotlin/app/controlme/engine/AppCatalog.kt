@@ -1,35 +1,50 @@
 package app.controlme.engine
 
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.WallpaperManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.net.VpnService
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.MediaStore
 import android.telecom.TelecomManager
+import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.InputMethodManager
 import app.controlme.core.AppCategory
+import app.controlme.core.AppFacts
 import app.controlme.core.AppSignal
+import app.controlme.core.Copy
 import app.controlme.core.Env
 import app.controlme.core.GuardPatterns
 import app.controlme.core.Helpers
 import app.controlme.core.InstalledApp
+import app.controlme.core.Sites
+import app.controlme.core.SystemApps
+import app.controlme.core.SystemJob
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipFile
 
 data class AppInfo(val pkg: String, val label: String)
 
-/** Reads app names and icons from Android, and works out which apps are always allowed. */
+/** Reads app names and icons from Android, and gathers what Android knows about each app. */
 class AppCatalog(private val context: Context) {
     private val pm: PackageManager = context.packageManager
     private val labels = ConcurrentHashMap<String, String>()
 
+    /** The system apps ControlMe found last. */
+    @Volatile private var system: Set<String>? = null
+
+    private fun withIcons() = activities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), flags = 0)
+
+    /** The apps you can set rules for: they have an icon, and they aren't system apps. */
     fun launchable(): List<AppInfo> {
-        val pkgs = activities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), flags = 0) - context.packageName
+        val pkgs = withIcons() - context.packageName - (system ?: systemApps().keys)
         return pkgs.map { AppInfo(it, label(it)) }.sortedBy { it.label.lowercase() }
     }
 
@@ -95,8 +110,9 @@ class AppCatalog(private val context: Context) {
         else -> null
     }
 
+    /** The name of an app, a website, or a category of websites. */
     fun label(pkg: String): String = labels.getOrPut(pkg) {
-        info(pkg)?.let { pm.getApplicationLabel(it).toString() } ?: pkg
+        if (Sites.isSite(pkg)) Copy.siteName(pkg) else info(pkg)?.let { pm.getApplicationLabel(it).toString() } ?: pkg
     }
 
     fun icon(pkg: String): Drawable? = runCatching { pm.getApplicationIcon(pkg) }.getOrNull()
@@ -130,31 +146,65 @@ class AppCatalog(private val context: Context) {
         return Helpers.systemScreens + pickers.filter { info(it)?.isSystem == true }
     }
 
-    /** Apps whose time counts on the app that opened them. */
-    private fun helpers(): Set<String> =
-        browsers() + systemScreens() + Helpers.fileApps + GuardPatterns.settingsPackages + GuardPatterns.installerPackages
-
     /** Only browsers open a link to any website. Other apps only open links to their own sites. */
-    private fun browsers(): Set<String> =
+    fun browsers(): Set<String> =
         activities(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/")).addCategory(Intent.CATEGORY_BROWSABLE))
 
-    /** Apps that are never blocked or counted by themselves: launchers, system UI, the phone app, keyboards, pickers, and Android itself. */
-    fun alwaysAllowed(): Set<String> {
-        val home = activities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), flags = 0)
-        val dialer = runCatching { context.getSystemService(TelecomManager::class.java).defaultDialerPackage }.getOrNull()
-        return home + keyboards() + setOfNotNull(dialer) + SYSTEM + GuardPatterns.settingsPackages + GuardPatterns.installerPackages + systemScreens()
+    /** The jobs each app does for the phone now. */
+    private fun jobs(): Map<SystemJob, Set<String>> {
+        val telecom = context.getSystemService(TelecomManager::class.java)
+        fun phone(ask: TelecomManager.() -> String?) = runCatching { telecom.ask() }.getOrNull()
+        val incoming = services(Intent("android.telecom.InCallService")).filter { info(it)?.isSystem == true }
+        return mapOf(
+            SystemJob.Launcher to activities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)),
+            SystemJob.Keyboard to keyboards(),
+            SystemJob.Phone to incoming.toSet() + setOfNotNull(phone { defaultDialerPackage }, phone { systemDialerPackage }) + PHONE,
+            SystemJob.Emergency to EMERGENCY,
+            SystemJob.Settings to GuardPatterns.settingsPackages + GuardPatterns.installerPackages,
+            SystemJob.Clock to activities(Intent(AlarmClock.ACTION_SET_ALARM)),
+            SystemJob.Accessibility to setOrEmpty {
+                context.getSystemService(AccessibilityManager::class.java)
+                    .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).map { it.resolveInfo.serviceInfo.packageName }
+            },
+            SystemJob.Vpn to services(Intent(VpnService.SERVICE_INTERFACE)),
+            SystemJob.Wallpaper to setOrEmpty { listOfNotNull(WallpaperManager.getInstance(context).wallpaperInfo?.packageName) },
+        )
     }
 
-    fun env(): Env = Env(ZoneId.systemDefault(), context.packageName, alwaysAllowed(), helpers())
+    /** The apps your phone needs, and why. [SystemApps] in the core decides; this gathers what Android knows. */
+    fun systemApps(): Map<String, SystemJob> {
+        val jobs = jobs()
+        val icons = withIcons()
+        val browsers = browsers()
+        val installed = runCatching { pm.getInstalledApplications(0) }.getOrDefault(emptyList())
+        val found = SystemApps.find(installed.filter { it.packageName != context.packageName }.map { a ->
+            val pkg = a.packageName
+            AppFacts(pkg, a.isSystem, pkg in icons, pkg in browsers, category(a.category), jobs.filterValues { pkg in it }.keys)
+        })
+        return found.also { system = it.keys + ANDROID }
+    }
+
+    fun env(): Env {
+        val found = systemApps()
+        val screens = systemScreens()
+        val settings = GuardPatterns.settingsPackages + GuardPatterns.installerPackages
+        // While a screen saver runs, you aren't using the app under it.
+        val screenSavers = services(Intent("android.service.dreams.DreamService"))
+        return Env(
+            zone = ZoneId.systemDefault(), self = context.packageName,
+            alwaysAllowed = found.keys + ANDROID + settings + screens,
+            helpers = browsers() + screens + Helpers.fileApps + settings + keyboards() + SystemApps.helpers(found, screenSavers) - ANDROID,
+        )
+    }
 
     companion object {
         private val GAME_ENGINE_FILES = listOf(
             "/libunity.so", "/libil2cpp.so", "/libUE4.so", "/libUnreal.so", "/libgodot_android.so",
             "/libcocos2dcpp.so", "/libcocos2djs.so", "/libcocos.so", "/libgdx.so", "/libGameCore.so",
         )
-        private val SYSTEM = listOf(
-            "android", "com.android.systemui", "com.android.phone", "com.android.server.telecom",
-            "com.android.emergency", "com.google.android.apps.safetyhub", "com.android.incallui",
-        )
+        private val PHONE = setOf("com.android.phone", "com.android.server.telecom", "com.android.incallui")
+        private val EMERGENCY = setOf("com.android.emergency", "com.google.android.apps.safetyhub")
+        /** Always allowed, even if Android doesn't list them. */
+        private val ANDROID = PHONE + EMERGENCY + setOf("android", "com.android.systemui")
     }
 }

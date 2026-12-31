@@ -9,21 +9,29 @@ ControlMe helps you use your phone less. Unlike Android's Digital Wellbeing, it 
 - **Sort one by one:** In setup, or whenever you install a new app, ControlMe shows each app on its own so you can pick its group or make a new one.
 - **Start over:** Settings can reset everything and open setup again. Like any looser change, it waits unless you're in the grace period.
 - **App groups:** Give a whole group one set of rules. Each group's limit can be shared by all its apps, or apply to each app. An app's own rules replace its group's rules.
-- **Today's use:** See your top apps or top groups. Apps you set to Not counted or Essential stay hidden until you tick a box.
+- **Today's use:** See your top apps or top groups. Apps you set to Not counted stay hidden until you tick a box.
 - **Trends:** See your use by day or by week, next to the limit you had then. ControlMe compares your last 7 days with the week before and shows which apps changed most.
 - **Banned apps:** ControlMe blocks them and asks you to uninstall them.
 - **Controlled apps:** For each app, you choose any of these rules: a daily limit, a wait before opening, allowed times, a limit on opens per day, or an override for every open.
 - **Parts of apps:** Block Shorts, Reels, TikTok videos, Spotlight, or Stories, and keep the rest of the app. You can also set a daily limit, a few minutes in every hour, or times when a feed is closed. One set of rules can cover every feed together. An app update can break this until ControlMe catches up.
+- **Websites:** Set rules for a website, like reddit.com, or for a whole category: adult, social media, or gambling. Use the same rules as apps, or put a website in a group so it shares a limit with its app. ControlMe covers the page and leaves the address bar free.
+  - ControlMe reads your browser's address bar. It doesn't use a VPN, so Tailscale, Proton VPN, and others keep working. It keeps only the names of websites you set rules for.
+  - The Websites tab shows which of your browsers work. If ControlMe can't read a browser, the browser still opens, and ControlMe tells you.
+  - It can't see websites that open inside other apps, or web apps you install to your home screen. Sound can keep playing under the cover.
+  - The category lists come from [HaGeZi's DNS blocklists](https://github.com/hagezi/dns-blocklists) (GPLv3). A copy ships with the app. ControlMe downloads new ones each week, but only for categories you use.
 - **Daily total:** One limit for all the apps that count. You choose which apps don't count.
+- **Essential apps:** They always open, even during lockdown or when your total runs out. Their time still counts, so your total shows all your phone time.
+- **System apps:** ControlMe finds the apps your phone needs, like your home screen, keyboard, phone app, and VPN. It never blocks or counts them. You can see the list in Settings, but you can't change it.
 - **Take a breath:** Wait a few seconds before a controlled app opens.
 - **Break reminders:** A nudge after you've used an app for a set time.
 - **Sleep lockdown:** On a schedule, only essential apps open.
 - **Overrides:** Earn more time by writing a 150-word reason, stopping a slider on a number, or tapping numbers in order. You get 2 weekly banks: one to open apps, and one to change rules.
+- **Emergency:** One button turns off every limit and block for 24 hours, or the time you choose. You can use it once. To get it back, you must spend an app override. ControlMe records your time during an emergency, but it doesn't count.
 - **Step-down plan:** ControlMe lowers your limits a little each week. You choose how: by a percent, by a fixed number of minutes (with a finish date if you like), or matched to how much you used last week. See [what the research says](docs/step-down-research.md).
 - **Rules you loosen wait** to start. You choose the wait, from 15 minutes to 24 hours. Rules you tighten start right away. For 24 hours after setup, every change starts right away, unless you turn that grace period off.
 - **New apps:** For 24 hours after you install an app for the first time, you can change its rules right away. Lists in Android Settings that show the new app aren't guarded, so you can give it permissions. ControlMe's own page stays guarded.
 - **Apps that open other apps:** When an app opens a browser, Android Settings, a file app, or a file picker, the time counts on the app you started from. ControlMe never blocks Android's own file picker. If you open the browser from your home screen, its time counts on the browser.
-- **Widgets:** A 1 x 1 ring with your time left, and a 2 x 2 widget with the ring and a list of today's apps that scrolls. You can resize both.
+- **Widgets:** A 1 x 1 ring with your time left, and a 2 x 2 widget with the ring and a list of today's apps that scrolls. When you pass your limit, the ring turns red and shows how far over you are. You can resize both.
 - **Your colors:** On Android 12 and newer, the app and widgets use your phone's system colors (Material You).
 - **Updater:** ControlMe checks this repo's GitHub Releases.
 

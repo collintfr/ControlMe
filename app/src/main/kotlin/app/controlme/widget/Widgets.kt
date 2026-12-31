@@ -70,11 +70,18 @@ object Widgets {
 internal class WidgetData(context: Context) {
     val zone: ZoneId = context.engine.env.zone
     val today: Today = with(context.engine) { Summary.today(env, state.value, time()) }
-    val apps: List<Pair<String, AppUse>> = today.trackedApps.take(MAX_APPS).map { context.catalog.label(it.pkg) to it }
+    val apps: List<Pair<String, AppUse>> = today.trackedApps.filter { it.usedMs > 0 }.take(MAX_APPS).map { context.catalog.label(it.pkg) to it }
 
-    /** The time you have left, or the time you used if you have no limit. */
-    val time: String = Copy.duration(today.leftMs ?: today.usedMs)
-    val timeHelp: String = if (today.leftMs != null) Copy.WIDGET_LEFT else Copy.WIDGET_TODAY
+    /** Set while an emergency runs. */
+    val emergency: String? = today.emergencyUntil?.let { Copy.widgetEmergencyUntil(it, zone) }
+
+    val isOver: Boolean = today.overMs != null
+
+    /** The time you have left or are over, or the time you used if you have no limit. */
+    val time: String = Copy.duration(today.overMs ?: today.leftMs ?: today.usedMs)
+    val timeHelp: String = if (isOver) Copy.WIDGET_OVER else if (today.leftMs != null) Copy.WIDGET_LEFT else Copy.WIDGET_TODAY
+    val timeColor: Color get() = if (isOver) Palette.Bad else Palette.Text
+    val helpColor: Color get() = if (isOver) Palette.Bad else Palette.Muted
 
     private companion object { const val MAX_APPS = 20 }
 }
@@ -89,7 +96,7 @@ private fun corner(big: Boolean) = if (big) 28.dp else 20.dp
 
 @Composable
 private fun RingImage(t: Today, px: Int, size: Dp) =
-    Image(ImageProvider(Widgets.ring(t.share, if (t.share >= 1f) Palette.Warn else Palette.Accent, px)), null, GlanceModifier.size(size))
+    Image(ImageProvider(Widgets.ring(t.share, if (t.overMs != null) Palette.Bad else Palette.Accent, px)), null, GlanceModifier.size(size))
 
 /** The ring with your time inside. Below 76dp there's only room for the time. */
 @Composable
@@ -97,8 +104,8 @@ private fun RingWithTime(d: WidgetData, size: Dp) {
     Box(GlanceModifier.size(size), contentAlignment = Alignment.Center) {
         RingImage(d.today, (size.value * 3).toInt().coerceIn(96, 480), size)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(d.time, style = text(Palette.Text, if (size < 60.dp) 10 else if (size < 76.dp) 12 else 16, true), maxLines = 1)
-            if (size >= 76.dp) Text(d.timeHelp, style = text(Palette.Muted, 10))
+            Text(d.time, style = text(d.timeColor, if (size < 60.dp) 10 else if (size < 76.dp) 12 else 16, true), maxLines = 1)
+            if (size >= 76.dp) Text(d.timeHelp, style = text(d.helpColor, 10))
         }
     }
 }
@@ -127,7 +134,14 @@ class SmallWidget : TodayWidget() {
             contentAlignment = Alignment.Center,
         ) {
             val lock = d.today.lockdownNow
-            if (lock != null) {
+            val emergency = d.today.emergencyUntil
+            if (emergency != null) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("!", style = text(Palette.Warn, if (big) 34 else 20, true))
+                    if (big) Text(Copy.EMERGENCY_BUTTON, style = text(Palette.Text, 15, true))
+                    Text(if (big) Copy.endsAt(emergency, d.zone) else Copy.clock(emergency, d.zone), style = text(Palette.Muted, if (big) 12 else 10), maxLines = 1)
+                }
+            } else if (lock != null) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("☾", style = text(Palette.Accent, if (big) 34 else 20))
                     if (big) Text(Copy.LOCKDOWN, style = text(Palette.Text, 15, true))
@@ -159,8 +173,8 @@ class MediumWidget : TodayWidget() {
                 RingImage(d.today, 132, 44.dp)
                 Spacer(GlanceModifier.width(10.dp))
                 Column {
-                    Text(d.time, style = text(Palette.Text, 18, true), maxLines = 1)
-                    Text(d.timeHelp, style = text(Palette.Muted, 11), maxLines = 1)
+                    Text(d.time, style = text(d.timeColor, 18, true), maxLines = 1)
+                    Text(d.timeHelp, style = text(d.helpColor, 11), maxLines = 1)
                 }
             }
             Spacer(GlanceModifier.height(6.dp))
@@ -186,6 +200,7 @@ class MediumWidget : TodayWidget() {
         LazyColumn(modifier) {
             val lock = d.today.lockdownNow
             val next = d.today.lockdownNext
+            d.emergency?.let { item { Note(it, Palette.Warn) } }
             if (lock != null) item { Note(Copy.widgetLockdownUntil(lock.endsAt, d.zone), Palette.Accent) }
             if (d.apps.isEmpty()) item { Note(Copy.NO_APP_TIME_YET_TODAY, Palette.Muted) }
             items(d.apps) { (label, use) -> AppLine(label, use) }

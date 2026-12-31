@@ -17,11 +17,24 @@ class SummaryProps : FunSpec({
         }
     }
 
-    test("the default app list, which the widget uses, leaves out Not counted and Essential apps and nothing else") {
+    test("the default app list, which the widget uses, leaves out Not counted apps and nothing else") {
         checkAll(Gens.rules, Gens.usage) { r, u ->
             val t = Summary.today(Gens.env, State(rules = r, usage = u), at)
             t.trackedApps.map { it.pkg } shouldBe
-                t.apps.map { it.pkg }.filter { r.effective(it).group !in setOf(Group.NotCounted, Group.Essential) }
+                t.apps.map { it.pkg }.filter { r.effective(it).group != Group.NotCounted }
+        }
+    }
+
+    test("you're either under your limit or over it, and the times add up") {
+        checkAll(Gens.rules, Gens.usage) { r, u ->
+            val t = Summary.today(Gens.env, State(rules = r, usage = u), at)
+            val limit = t.limitMin?.let { it * Time.MINUTE }
+            if (limit == null) { t.overMs shouldBe null; t.leftMs shouldBe null } else {
+                t.usedMs shouldBe limit - t.leftMs!! + (t.overMs ?: 0L)
+                // The ring is full and red at the same moment.
+                (t.overMs != null) shouldBe (t.leftMs == 0L)
+                (t.share == 1f || t.overMs == null) shouldBe true
+            }
         }
     }
 

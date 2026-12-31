@@ -71,3 +71,24 @@ You get 1 app override and 2 rule overrides a week. On Monday you use your app o
 
 ## 23. New app grace
 On Friday at 7:00 PM you install Notes and give it a 10-minute limit. On Saturday at 6:00 PM you make it essential. That starts right away, because Notes is new. You also raise YouTube's limit, but that waits, because YouTube isn't new. At 7:00 PM the 24 hours are over, and looser changes to Notes wait too.
+
+## 24. Swiping a block away
+YouTube has a 30-minute limit, and you use it up. ControlMe blocks YouTube. You swipe the block away and go back to YouTube. ControlMe blocks it again within a second, every time, until you leave YouTube.
+
+## 25. Typing past a limit
+Reddit has a 30-minute limit. After 25 minutes, you tap a text box and the keyboard opens. The clock keeps running while you type. 5 minutes later, ControlMe blocks Reddit, even though the keyboard is still open.
+
+## 26. An essential planner
+Your daily total is 1 hour, and your planner is essential. You use the planner for 40 minutes. ControlMe counts that time, but it doesn't send break reminders. Maps is Not counted, so 30 minutes in Maps adds nothing. After 20 minutes on YouTube, your total is used up and ControlMe blocks YouTube. The planner still opens, and its time still counts. 10 minutes later, Today and the widgets show "10m over" in red.
+
+## 27. A home screen you installed
+You use a home screen app from the Play Store, and Tailscale. ControlMe sees what they do, and treats them as system apps. They always work and never count, even during lockdown. Firefox and YouTube still follow your rules, even if they came with your phone.
+
+## 28. An emergency
+At 3:30 PM on Monday, YouTube's limit runs out. You need it, so you start an emergency from the block screen. YouTube opens again, and every other limit is off for 24 hours. At 11:00 PM Reddit opens, even though sleep lockdown is on. ControlMe still guards its own Settings page. Your 60 minutes on YouTube are recorded, but they don't count. On Tuesday the emergency is over. You can't start another one until you spend an app override to get it back.
+
+## 29. Reddit's app and website share one limit
+You put the Reddit app and reddit.com in one group with a 30-minute limit. You use the app for 20 minutes, then open old.reddit.com in Chrome. After 10 minutes there, ControlMe covers the page. Chrome stays open, and other websites still work. The Reddit app is blocked too. Your daily total counts each minute once.
+
+## 30. A blocked category with one website you allow
+You block social media websites. ControlMe covers instagram.com and linkedin.com. You need LinkedIn, so you add it to the websites to allow. That makes your rules looser, so it starts after 24 hours. Then LinkedIn opens, and Instagram stays covered.

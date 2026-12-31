@@ -53,13 +53,13 @@ fun LockdownScreen(back: () -> Unit) {
         }
 
         SectionLabel(Copy.APPS_THAT_STILL_OPEN)
-        val essential = rules.appsTreatedAs(Group.Essential).sortedBy(context.catalog::label)
+        val essential = (rules.appsTreatedAs(Group.Essential) - context.systemApps).filterNot(Sites::isSite).sortedBy(context.catalog::label)
         RowsCard {
             if (essential.isEmpty()) Text(Copy.NO_ESSENTIAL_APPS_YET_YOUR, color = Palette.Muted, modifier = Modifier.padding(16.dp))
             for (pkg in essential) AppName(pkg, Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
         }
         TextButton({ adding = true }) { Text(Copy.ADD_AN_APP) }
-        Text(Copy.EMERGENCY, color = Palette.Ok, modifier = Modifier.padding(8.dp))
+        Text(Copy.CALLS_ALWAYS_WORK, color = Palette.Ok, modifier = Modifier.padding(8.dp))
         WaitingChanges(state) { it is Edit.SetLockdown || (it as? Edit.SetApp)?.rules?.group == Group.Essential }
         InfoNote(Copy.lockdownDelayNote(rules.loosenDelayMin))
     }

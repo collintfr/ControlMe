@@ -73,7 +73,7 @@ private fun TotalPlan(state: State, today: Int) {
 @Composable
 private fun AppPlans(state: State, today: Int, go: (Route) -> Unit) {
     val catalog = LocalContext.current.catalog
-    val controlled = state.rules.apps.filterValues { it.group == Group.Controlled }.keys.sortedBy(catalog::label)
+    val controlled = state.rules.apps.filter { (k, r) -> r.group == Group.Controlled && !Sites.isSite(k) }.keys.sortedBy(catalog::label)
     if (controlled.isEmpty()) Text(Copy.SET_AN_APP_TO_CONTROLLED, color = Palette.Muted, modifier = Modifier.padding(8.dp))
     RowsCard {
         for (pkg in controlled) {

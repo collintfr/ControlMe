@@ -107,13 +107,15 @@ object Feeds {
         if (at <= cur.countedUntil) return s
         val counted = s.copy(feedSession = cur.copy(countedUntil = at))
         if (at - cur.countedUntil > Core.MAX_GAP_MS) return counted
+        // Time in an emergency doesn't count.
+        val from = Emergency.split(s, cur.countedUntil, at)
         val intervals = listOf(cur.feed, null).mapNotNull { target ->
             val r = rules(s.rules, target)
             val interval = r.interval?.takeIf { !cur.story || r.includeStories } ?: return@mapNotNull null
-            addInterval(s.feedIntervals[key(target)], cur.countedUntil, at, interval.everyMs)?.let { key(target) to it }
+            addInterval(s.feedIntervals[key(target)], from, at, interval.everyMs)?.let { key(target) to it }
         }
         return counted.copy(
-            feedUse = Usage.add(s.feedUse, useKey(cur.feed, cur.story), cur.countedUntil, at, env.zone),
+            feedUse = Usage.add(s.feedUse, useKey(cur.feed, cur.story), from, at, env.zone),
             feedIntervals = s.feedIntervals + intervals,
         )
     }
@@ -126,7 +128,7 @@ object Feeds {
 
     /** Why the feed is closed now, or null if it's open. If several rules close it, gives the one that lasts longest. */
     fun check(env: Env, s: State, feed: Feed, story: Boolean, message: Boolean, at: Long): FeedBlock? {
-        if (Gate.hasGrant(s, GrantTarget.FeedPart(feed), at)) return null
+        if (Emergency.isOn(s, at) || Gate.hasGrant(s, GrantTarget.FeedPart(feed), at)) return null
         val day = Time.day(at, env.zone)
         val found = applying(s.rules, feed, story, message).flatMap { (target, r) ->
             buildList {
@@ -166,7 +168,7 @@ object Feeds {
 
     /** What the floating timer shows. An interval wins; otherwise it's today's time in feeds. */
     fun timer(env: Env, s: State, feed: Feed, story: Boolean, message: Boolean, at: Long): FeedTimer? {
-        if (!s.rules.feedTimer) return null
+        if (!s.rules.feedTimer || Emergency.isOn(s, at)) return null
         val day = Time.day(at, env.zone)
         val rules = applying(s.rules, feed, story, message)
         rules.firstNotNullOfOrNull { (target, r) -> r.interval?.let { target to it } }?.let { (target, interval) ->

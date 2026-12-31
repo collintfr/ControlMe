@@ -1,6 +1,7 @@
 package app.controlme.service
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -8,11 +9,13 @@ import android.content.IntentFilter
 import android.os.PowerManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import app.controlme.R
 import app.controlme.catalog
 import app.controlme.core.Core
+import app.controlme.core.Cover
 import app.controlme.core.Effect
 import app.controlme.core.Event
 import app.controlme.core.Feed
@@ -20,6 +23,7 @@ import app.controlme.core.Feeds
 import app.controlme.core.Group
 import app.controlme.core.GuardPatterns
 import app.controlme.core.Page
+import app.controlme.core.Sites
 import app.controlme.engine
 import com.scrolless.app.FeedOnScreen
 import com.scrolless.app.ScreenWatcher
@@ -33,6 +37,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Sees which app is in front and sends it to the engine. Sends a tick every 30 seconds while the
@@ -47,15 +52,19 @@ class GuardService : AccessibilityService() {
     private var lastPageAt = 0L
     private var feeds: ScreenWatcher? = null
     private var lastToastAt = 0L
+    private val shield by lazy { Shield(this) }
+    private val sites by lazy { SiteWatcher(this, scope) }
+    private var settling: Job? = null
+    private var watchingShield: Job? = null
 
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             when (i.action) {
-                Intent.ACTION_SCREEN_OFF -> { engine.send { Event.ScreenOff(it) }; feeds?.leave(); stopTicker() }
+                Intent.ACTION_SCREEN_OFF -> { engine.send { Event.ScreenOff(it) }; feeds?.leave(); stopTicker(); shield.hide() }
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                    refreshApps()
                     startTicker()
-                    rootInActiveWindow?.packageName?.toString()?.takeIf { it !in WindowMapper.overlays }
-                        ?.let { pkg -> engine.send { Event.Foreground(pkg, it) } }
+                    look()
                 }
             }
         }
@@ -65,14 +74,17 @@ class GuardService : AccessibilityService() {
         override fun onReceive(c: Context, i: Intent) {
             val pkg = i.data?.schemeSpecificPart ?: return
             catalog.forget(pkg)
-            engine.refreshEnv()
-            if (i.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return
-            when (i.action) {
-                Intent.ACTION_PACKAGE_ADDED -> {
-                    val launchable = packageManager.getLaunchIntentForPackage(pkg) != null
-                    engine.send { Event.PackageAdded(pkg, it, launchable) }
+            val replacing = i.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+            // Work out if it's a system app first, so ControlMe never offers to sort one.
+            refreshApps {
+                if (replacing) return@refreshApps
+                when (i.action) {
+                    Intent.ACTION_PACKAGE_ADDED -> {
+                        val launchable = packageManager.getLaunchIntentForPackage(pkg) != null
+                        engine.send { Event.PackageAdded(pkg, it, launchable) }
+                    }
+                    Intent.ACTION_PACKAGE_REMOVED -> engine.send { Event.PackageRemoved(pkg, it) }
                 }
-                Intent.ACTION_PACKAGE_REMOVED -> engine.send { Event.PackageRemoved(pkg, it) }
             }
         }
     }
@@ -80,8 +92,9 @@ class GuardService : AccessibilityService() {
     override fun onServiceConnected() {
         instance = this
         keyboards = catalog.keyboards()
-        engine.refreshEnv()
+        refreshApps()
         engine.send { Event.ServiceStarted(it) }
+        sites.start()
         feeds?.stop()
         feeds = ScreenWatcher(this, SavedTimerPosition(this)) { f ->
             engine.send { Event.FeedSeen(f?.feed, it, f?.isStory == true, f?.sentByDm == true) }
@@ -96,21 +109,74 @@ class GuardService : AccessibilityService() {
         if (getSystemService(PowerManager::class.java).isInteractive) startTicker()
     }
 
+    /** Finds your keyboards and system apps again, in the background because it reads every app. [then] runs after. */
+    private fun refreshApps(then: () -> Unit = {}) {
+        scope.launch {
+            keyboards = withContext(Dispatchers.IO) { engine.refreshEnv(); catalog.keyboards() }
+            sites.refreshBrowsers()
+            then()
+        }
+    }
+
     private fun startTicker() {
         if (ticker?.isActive == true) return
         ticker = scope.launch {
             while (isActive) {
-                engine.send { Event.Tick(it) }
+                look()
                 delay(TICK_MS)
             }
         }
     }
 
+    /** The app that's really in front. Events can miss a change, but the list of windows can't. */
+    private fun front(): String? {
+        // An app behind the lock screen isn't in use.
+        if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) return null
+        val apps = windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && !it.isInPictureInPictureMode }
+        return WindowMapper.front(
+            apps.mapNotNull { w -> w.root?.packageName?.let { WindowMapper.AppWindow(it.toString(), w.isActive || w.isFocused) } }, keyboards,
+        )
+    }
+
+    /** Tells the core which app is in front, and takes the shield down if it's not needed. */
+    private fun look() {
+        val front = front()
+        shield.follow(front, engine.state.value.session?.pkg)
+        engine.send { Event.Tick(it, front) }
+        sites.read()
+    }
+
+    /** Looks again a moment after windows change. If you swiped back to a blocked app, this catches it. */
+    private fun lookSoon() {
+        settling?.cancel()
+        settling = scope.launch { delay(SETTLE_MS); look() }
+    }
+
+    /** Covers a blocked app, or one that makes you wait. Returns false if the shield can't show. */
+    fun shield(c: Cover): Boolean {
+        if (!shield.show(c, front())) return false
+        if (watchingShield?.isActive != true) watchingShield = scope.launch {
+            while (shield.up) { delay(SHIELD_CHECK_MS); look() }
+        }
+        return true
+    }
+
+    /** Covers a website, or one that makes you wait. */
+    fun coverSite(c: Cover) = sites.cover(c)
+    fun allowSite() = sites.allow()
+    /** Checks the open website again, like after you earn more time. */
+    fun checkSite() = sites.read(again = true)
+
     private fun stopTicker() { ticker?.cancel(); ticker = null }
+
+    /** If [pkg] is already in front, picks up right where you were. Returns false if it still has to be opened. */
+    fun resume(pkg: String): Boolean = (front() == pkg).also { if (it) look() }
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         watchFeeds(e)
+        if (e.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) { lookSoon(); sites.changed(null) }
         val pkg = e.packageName?.toString() ?: return
+        sites.changed(pkg)
         WindowMapper.foreground(e.eventType, pkg, e.className?.toString(), keyboards)?.let { p ->
             engine.send { Event.Foreground(p, it) }
         }
@@ -158,7 +224,7 @@ class GuardService : AccessibilityService() {
         lastGuardCheck = now
         val root = rootInActiveWindow ?: return
         val state = engine.state.value
-        val banned = state.rules.appsTreatedAs(Group.Banned).associateBy(catalog::label)
+        val banned = state.rules.appsTreatedAs(Group.Banned).filterNot(Sites::isSite).associateBy(catalog::label)
         val newApps = Core.appsInGrace(state, now).map(catalog::label).toSet()
         val page = GuardPatterns.classify(pkg, textsIn(root), getString(R.string.app_name), banned, newApps) ?: return
         if (page == lastPage && now - lastPageAt < 3_000) return
@@ -169,11 +235,7 @@ class GuardService : AccessibilityService() {
 
     /** The words on screen, from the first [MAX_NODES] parts of it. */
     private fun textsIn(root: AccessibilityNodeInfo): List<String> {
-        fun parts(node: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> = sequence {
-            yield(node)
-            for (i in 0 until node.childCount) node.getChild(i)?.let { yieldAll(parts(it)) }
-        }
-        return parts(root).take(MAX_NODES).flatMap { sequenceOf(it.text, it.contentDescription) }
+        return root.parts().take(MAX_NODES).flatMap { sequenceOf(it.text, it.contentDescription) }
             .mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }.toList()
     }
 
@@ -182,6 +244,8 @@ class GuardService : AccessibilityService() {
     override fun onDestroy() {
         instance = null
         feeds?.stop()
+        shield.hide()
+        sites.stop()
         runCatching { unregisterReceiver(screen) }
         runCatching { unregisterReceiver(packages) }
         scope.cancel()
@@ -190,6 +254,8 @@ class GuardService : AccessibilityService() {
 
     companion object {
         private const val TICK_MS = 30_000L
+        private const val SETTLE_MS = 200L
+        private const val SHIELD_CHECK_MS = 700L
         private const val TOAST_GAP_MS = 4_000L
         private const val MAX_NODES = 400
 

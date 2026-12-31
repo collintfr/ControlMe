@@ -48,13 +48,19 @@ fun rememberState(): State = LocalContext.current.engine.state.collectAsState().
 @Composable
 fun rememberApps(): List<AppInfo> = rememberLoaded(emptyList()) { catalog.launchable() }
 
+/** Apps your phone needs. ControlMe ignores any rules you set for them before, so lists leave them out. */
+val Context.systemApps: Set<String> get() = engine.env.alwaysAllowed
+
+/** The group without its system apps, for showing on screen. */
+fun AppGroup.without(hidden: Set<String>) = copy(apps = apps - hidden)
+
 /** Average daily use per app from Android's history. Empty without usage access. Pass [access] to read it again when it changes. */
 @Composable
 fun rememberUsageAverages(access: Boolean? = null): Map<String, Long> = rememberLoaded(emptyMap(), access) { UsageHistory.averagePerDay(this) }
 
 /** Reads something slow in the background. Gives [first] until it's ready. */
 @Composable
-private fun <T> rememberLoaded(first: T, key: Any? = null, load: Context.() -> T): T {
+fun <T> rememberLoaded(first: T, key: Any? = null, load: Context.() -> T): T {
     val context = LocalContext.current
     return produceState(first, key) { value = withContext(Dispatchers.IO) { context.load() } }.value
 }

@@ -9,8 +9,11 @@ import java.time.ZoneId
 enum class Group {
     Normal, Controlled, Banned, NotCounted, Essential;
 
-    /** False if you told ControlMe to leave these apps' time out of your limits. */
-    val tracked: Boolean get() = this != NotCounted && this != Essential
+    /** False if you told ControlMe to leave these apps' time out of your daily total. */
+    val tracked: Boolean get() = this != NotCounted
+
+    /** False for apps that never use up a group's shared limit. Essential apps count toward your daily total only. */
+    val sharesLimits: Boolean get() = this != NotCounted && this != Essential
 }
 
 /** A daily time window in minutes of the day. If [end] <= [start], the window crosses midnight. */
@@ -155,6 +158,10 @@ data class Rules(
     val allFeeds: FeedRules = FeedRules(),
     /** Shows a floating timer while you watch a feed. */
     val feedTimer: Boolean = false,
+    /** How long an emergency turns everything off. See [Emergency]. */
+    val emergencyHours: Int = 24,
+    /** Sites that a category's rules leave alone. Rules for sites and categories are in [apps] and [groups]. See [Sites]. */
+    val siteExceptions: Map<SiteCategory, Set<String>> = emptyMap(),
 ) {
     /** The app's own rules. */
     fun app(pkg: String): AppRules = apps[pkg] ?: AppRules()
@@ -205,8 +212,11 @@ data class Rules(
     fun pool(pkg: String): Set<String> {
         val (_, g) = groupOf(pkg) ?: return setOf(pkg)
         if (!followsGroup(pkg) || g.mode != GroupMode.Shared || g.rules.group != Group.Controlled) return setOf(pkg)
-        return g.apps.filterTo(mutableSetOf()) { app(it).group.tracked }
+        return sharing(g)
     }
+
+    /** The members of [g] whose time counts against a limit it shares. */
+    fun sharing(g: AppGroup): Set<String> = g.apps.filterTo(mutableSetOf()) { app(it).group.sharesLimits }
 }
 
 /** One change to [Rules]. Each edit has a [key]; a new edit replaces a waiting edit with the same key. */
@@ -258,6 +268,13 @@ sealed interface Edit {
 
     @Serializable @SerialName("feedTimer")
     data class SetFeedTimer(val on: Boolean) : Edit { override val key get() = "feedTimer" }
+
+    /** Sites that [category]'s rules leave alone. */
+    @Serializable @SerialName("siteExceptions")
+    data class SetSiteExceptions(val category: SiteCategory, val sites: Set<String>) : Edit { override val key get() = "siteExceptions:${category.name}" }
+
+    @Serializable @SerialName("emergencyHours")
+    data class SetEmergencyHours(val hours: Int) : Edit { override val key get() = "emergencyHours" }
 }
 
 @Serializable
@@ -290,7 +307,10 @@ data class Session(
     val lastReminderAt: Long? = null,
     /** The app on screen, if [pkg] opened it to finish a job, like a file picker. Its time counts on [pkg]. */
     val helper: String? = null,
-)
+) {
+    /** The app you see: the helper, if one is open. */
+    val onScreen: String get() = helper ?: pkg
+}
 
 @Serializable
 data class LastApp(
@@ -355,6 +375,17 @@ data class State(
     /** Feed, or "all" -> the interval running now. */
     val feedIntervals: Map<String, IntervalUse> = emptyMap(),
     val feedSession: FeedSession? = null,
+    /** When the emergency running now ends. */
+    val emergencyUntil: Long? = null,
+    /** False once you've used your emergency, until you spend an override to get it back. */
+    val emergencyReady: Boolean = true,
+    /** epoch day -> package -> milliseconds used during an emergency. This time isn't in [usage]. */
+    val emergencyUsage: Map<Int, Map<String, Long>> = emptyMap(),
+    /** epoch day -> app and site keys -> milliseconds. See [Sites.together]. This time is in [usage] too, on the app. */
+    val siteUse: Map<Int, Map<String, Long>> = emptyMap(),
+    val site: SiteSession? = null,
+    val lastSite: LastSite? = null,
+    val browsers: Map<String, BrowserCheck> = emptyMap(),
 )
 
 /** Facts about the phone that the shell supplies. Not saved. */
@@ -362,7 +393,7 @@ data class Env(
     val zone: ZoneId,
     /** ControlMe's own package. */
     val self: String,
-    /** Apps that are never blocked or counted: the launcher, system UI, the dialer. */
+    /** Apps that are never blocked or counted: the launcher, system UI, the dialer. See [SystemApps]. */
     val alwaysAllowed: Set<String> = emptySet(),
     /** Apps whose time counts on the app that opened them: browsers, Android Settings, and file pickers. See [Helpers]. */
     val helpers: Set<String> = emptySet(),

@@ -40,6 +40,7 @@ object Copy {
     // Today
     fun usedOf(limitMin: Int?) = if (limitMin == null) "used today" else "of ${minutes(limitMin)}"
     fun left(ms: Long) = "${duration(ms)} left"
+    fun over(ms: Long) = "${duration(ms)} over"
     /** With [pace], the limit isn't certain yet: it can drop further. */
     fun nextStep(day: Int, min: Int, pace: Boolean) = "Your limit drops to ${minutes(min)}${if (pace) " or less" else ""} on ${date(day)}."
     fun lockdownStarts(at: Long, zone: ZoneId) = "Sleep lockdown starts at ${clock(at, zone)}"
@@ -152,7 +153,7 @@ object Copy {
             weeks -> "Week of ${shortDate(p.day)}: " + (used?.let { "$it a day" } ?: "no full days yet")
             p.day == today -> "Today so far: ${used ?: "0m"}"
             else -> "${date(p.day)}: ${used ?: "no record"}"
-        }
+        } + if (p.emergencyMs >= Time.MINUTE) ", and ${inEmergency(p.emergencyMs)}" else ""
     }
     fun trendLimit(min: Int) = "Limit: ${aDay(min)}"
     fun trendTick(day: Int, weeks: Boolean): String =
@@ -170,6 +171,7 @@ object Copy {
         else -> "You've opened $app $n times today."
     }
     const val STILL_WANT = "Do you still want to open it?"
+    fun usedToday(ms: Long) = "${duration(ms)} today"
     fun close(app: String) = "Close $app"
     fun openIn(app: String, sec: Int) = if (sec > 0) "Open $app in $sec seconds" else "Open $app"
 
@@ -186,7 +188,16 @@ object Copy {
         BlockReason.GroupLimit -> "You've used your ${allowed(limitMin)} on ${group ?: app}."
     }
 
-    fun blockBody(reason: BlockReason, opensAgainAt: Long?, zone: ZoneId): String {
+    /** The title for a block. [label] names an app or website. A category's limit names the category, but its block names the website. */
+    fun blockTitle(e: Effect.Block, limitMin: Int?, group: String?, label: (String) -> String): String {
+        val site = Sites.isSite(e.pkg)
+        if (site && e.reason == BlockReason.Banned) return "You blocked ${label(e.pkg)}."
+        val countsRule = e.reason == BlockReason.AppLimit || e.reason == BlockReason.OpensUsedUp
+        return blockTitle(e.reason, label(if (site && countsRule) e.rule else e.pkg), limitMin, group)
+    }
+
+    fun blockBody(reason: BlockReason, opensAgainAt: Long?, zone: ZoneId, site: Boolean = false): String {
+        if (site) siteBlockBody(reason)?.let { return it }
         val again = opensAgainAt?.let { clock(it, zone) }
         val tomorrow = again ?: hm(0)
         return when (reason) {
@@ -195,9 +206,16 @@ object Copy {
             BlockReason.OutsideAllowedTimes -> if (again != null) "It opens again at $again." else "It opens again at its next allowed time."
             BlockReason.OpensUsedUp, BlockReason.AppLimit -> "It opens again at $tomorrow."
             BlockReason.NeedsOverride -> "You chose to earn every open of this app."
-            BlockReason.DailyTotal -> "Apps that count toward your total are paused until $tomorrow. Other apps still work."
+            BlockReason.DailyTotal -> "Apps that count toward your total are paused until $tomorrow. Essential and Not counted apps still open."
             BlockReason.GroupLimit -> "The apps in this group share one limit. They open again at $tomorrow."
         }
+    }
+
+    /** What's different for a website. Null if the words for apps fit. */
+    private fun siteBlockBody(reason: BlockReason): String? = when (reason) {
+        BlockReason.Banned -> "ControlMe covers it until you change its rules."
+        BlockReason.NeedsOverride -> "You chose to earn every visit to this website."
+        else -> null
     }
 
     const val NEED_MORE = "Need more time?"
@@ -253,10 +271,93 @@ object Copy {
     // Lockdown
     const val LOCKDOWN_ON = "Sleep lockdown is on"
     fun lockdownEnds(endsAt: Long, now: Long, zone: ZoneId) = "Ends at ${clock(endsAt, zone)} · ${duration(endsAt - now)} left"
-    const val EMERGENCY = "Emergency calls always work."
+    const val CALLS_ALWAYS_WORK = "Emergency calls always work."
     const val END_EARLY = "End lockdown early"
     fun lockdownSoon(at: Long, zone: ZoneId) = "Sleep lockdown starts at ${clock(at, zone)}. Start winding down."
     fun lockdownStarted(endsAt: Long, zone: ZoneId) = "Sleep lockdown is on until ${clock(endsAt, zone)}. Only essential apps open."
+
+    // Websites
+    const val WEBSITES = "Websites"
+    const val WEBSITE = "Website"
+    const val YOUR_WEBSITES = "Your websites"
+    const val SITE_CATEGORIES = "Categories"
+    const val YOUR_BROWSERS = "Your browsers"
+    const val ADD_WEBSITE = "+ Add a website"
+    const val WEBSITE_ADDRESS = "Address, like reddit.com"
+    const val NOT_A_WEBSITE = "Enter a website's address, like reddit.com."
+    const val NO_WEBSITES = "No websites yet. Add one to set its rules."
+    const val SITES_NOTE = "ControlMe reads your browser's address bar to see which website is open. It keeps only the name of websites you set rules for. " +
+        "It can't see websites that open inside other apps."
+    fun siteCategory(c: SiteCategory) = when (c) {
+        SiteCategory.Adult -> "Adult websites"
+        SiteCategory.Social -> "Social media websites"
+        SiteCategory.Gambling -> "Gambling websites"
+    }
+    /** "site:reddit.com" -> "reddit.com". "sites:adult" -> "Adult websites". */
+    fun siteName(key: String) = Sites.category(key)?.let(::siteCategory) ?: key.removePrefix(Sites.SITE)
+    fun categoryHelp(c: SiteCategory) = when (c) {
+        SiteCategory.Adult -> "Covers about 311,000 websites."
+        SiteCategory.Social -> "Covers about 8,000 websites, like Reddit, Instagram, TikTok, and X. It doesn't include YouTube or Discord, so add those yourself."
+        SiteCategory.Gambling -> "Covers about 77,000 websites."
+    } + " The list comes from HaGeZi's DNS blocklists. ControlMe updates it each week."
+    fun siteHelp(site: String) = "These rules cover $site and everything under it, like www.$site."
+    const val SITE_TIME = "Time here is part of your browser's time, so your daily total counts it once."
+    const val SITE_NORMAL = "This has no rules."
+    const val SITE_CONTROLLED = "You choose when and how long it can be open."
+    const val SITE_BLOCKED = "ControlMe covers it every time you open it."
+    const val BLOCKED = "Blocked"
+    const val FOLLOW_GROUP = "Follow group"
+    const val FOLLOW_GROUP_HELP = "It follows its group's rules."
+    const val WAIT_EVERY_VISIT = "Wait before each visit"
+    const val EARN_EVERY_VISIT = "Earn every visit"
+    const val VISITS_PER_DAY = "Visits per day"
+    const val ALLOWED_WEBSITES = "Websites to allow"
+    const val ALLOWED_WEBSITES_HELP = "This category's rules leave these alone."
+    const val REMOVE_WEBSITE = "Remove this website"
+    fun pickGroup(name: String?) = name ?: "Not in a group. Pick one to share its rules and limit with your apps."
+    const val SITE_GROUP = "Group"
+    fun siteFollowsGroup(name: String) = "It follows $name's rules. Set its own rules below to replace them."
+    fun siteSummary(r: AppRules, plan: Boolean) = when (r.group) {
+        Group.Controlled -> rulesSummary(r, plan)
+        Group.Banned -> BLOCKED
+        else -> SITE_NORMAL
+    }
+    fun browserStatus(works: Boolean?) = when (works) {
+        true -> "Works"
+        false -> "ControlMe can't read this browser, so website rules don't work in it"
+        null -> "Not checked yet. Open a website in it once."
+    }
+    const val CANT_READ_BROWSER = "Website rules are off here"
+    fun cantReadBrowser(browser: String) = "ControlMe can't read the address bar in $browser, so your website rules don't work in it. Try another browser."
+    fun closeSite(hasBar: Boolean) = if (hasBar) "To leave, go back or enter another address." else "To leave, go back."
+
+    // Emergency
+    const val EMERGENCY_BUTTON = "Emergency"
+    fun hours(n: Int) = if (n == 1) "1 hour" else "$n hours"
+    fun emergencySub(hours: Int) = "Turns off every limit for ${hours(hours)}. You can use it once."
+    fun emergencyAskTitle(hours: Int) = "Turn everything off for ${hours(hours)}?"
+    val EMERGENCY_POINTS = listOf(
+        "Every app, website, and feed opens. There's no lockdown and there are no reminders.",
+        "ControlMe records your time, but it doesn't count toward any limit.",
+        "You can use this once. To get it back, you must spend 1 app override.",
+        "ControlMe still guards its own Settings page, and looser rules still wait.",
+    )
+    const val EMERGENCY_START = "Start the emergency"
+    fun emergencyUntil(at: Long, now: Long, zone: ZoneId) =
+        "Emergency until ${clock(at, zone)}" + if (Time.day(at, zone) == Time.day(now, zone)) "" else " on ${weekday.format(Time.zoned(at, zone))}"
+    fun widgetEmergencyUntil(at: Long, zone: ZoneId) = "Emergency until ${clock(at, zone)}"
+    const val EMERGENCY_ON_BODY = "Every limit is off. Your time is recorded, but it doesn't count."
+    const val EMERGENCY_END = "End now"
+    const val EMERGENCY_USED = "You've used your emergency"
+    fun emergencyUsedBody(canEarn: Boolean, left: Int?) = when {
+        canEarn -> "Spend 1 app override to get it back, so it's ready when you need it."
+        left == 0 -> "You need 1 app override to get it back, and you have none left. They come back on Monday."
+        else -> "You need 1 app override to get it back. Turn on a way to earn one in Settings."
+    }
+    const val EMERGENCY_GET_BACK = "Get your emergency back"
+    const val EMERGENCY_WHAT = "your emergency back"
+    const val EMERGENCY_LENGTH = "Emergency length"
+    fun inEmergency(ms: Long) = "${duration(ms)} in an emergency"
 
     // Break reminders
     fun breakReminder(app: String, min: Int) = "You've been on $app for ${minutes(min)}. Time for a break?"
@@ -273,7 +374,7 @@ object Copy {
         is Edit.SetApp -> "${label(e.pkg)}: " + when (e.rules.group) {
             Group.Normal -> "remove rules"
             Group.Controlled -> "new rules"
-            Group.Banned -> "ban"
+            Group.Banned -> if (Sites.isSite(e.pkg)) "block" else "ban"
             Group.NotCounted -> "stop counting"
             Group.Essential -> "make essential"
         }
@@ -289,6 +390,8 @@ object Copy {
         is Edit.ResetAll -> "Reset ControlMe and start setup again"
         is Edit.SetFeed -> "${feedName(e.feed)}: " + feedSummary(e.rules, e.feed)
         is Edit.SetFeedTimer -> if (e.on) "Show the feed timer" else "Hide the feed timer"
+        is Edit.SetSiteExceptions -> "${siteCategory(e.category)}: new list of allowed websites"
+        is Edit.SetEmergencyHours -> "Emergency length: ${hours(e.hours)}"
         is Edit.SetGuard -> if (e.on) "Guard ControlMe in Settings" else "Stop guarding ControlMe in Settings"
     }
 
@@ -297,7 +400,7 @@ object Copy {
         Group.Normal -> "No rules · Counts toward your total"
         Group.Banned -> "Blocks on open · Asks you to uninstall"
         Group.NotCounted -> "Doesn't count toward your total"
-        Group.Essential -> "Always opens, even in lockdown"
+        Group.Essential -> "Always opens, even in lockdown · Counts toward your total"
         Group.Controlled -> buildList {
             r.dailyLimitMin?.let { add(aDay(it) + if (plan) ", stepping down" else "") }
             r.breatherSec?.let { add("Wait ${it}s before opening") }
@@ -494,12 +597,13 @@ object Copy {
     const val TOP_APPS_TODAY = "Top apps today"
     const val TOP_GROUPS_TODAY = "Top groups today"
     const val SHOW_FEWER = "Show fewer"
-    const val INCLUDE_UNTRACKED = "Include Not counted and Essential apps"
+    const val INCLUDE_UNTRACKED = "Include Not counted apps"
     const val NO_APP_TIME_YET_TODAY = "No app time yet today."
     const val OVERRIDES_THIS_WEEK = "Overrides this week"
     const val LOCKDOWN = "Lockdown"
     const val OPEN_CONTROLME_AND_GO_TO = "Open ControlMe and go to Settings to update."
     const val WIDGET_LEFT = "left"
+    const val WIDGET_OVER = "over"
     const val WIDGET_TODAY = "today"
 
     // Setup: Android 13+ blocks Accessibility for apps from outside the Play Store
@@ -549,7 +653,7 @@ object Copy {
         Group.Banned -> if (forGroup) "ControlMe blocks these apps and asks you to uninstall them."
             else "ControlMe blocks this app and asks you to uninstall it."
         Group.NotCounted -> "${if (forGroup) "Time in these apps" else "This app's time"} doesn't count toward your daily total."
-        Group.Essential -> "${if (forGroup) "These apps always open" else "This app always opens"}, even during sleep lockdown."
+        Group.Essential -> "${if (forGroup) "These apps always open" else "This app always opens"}, even during sleep lockdown or when your daily total runs out. ${if (forGroup) "Their" else "Its"} time counts toward the total."
     }
 
     // App groups
@@ -620,7 +724,7 @@ object Copy {
     fun putInGroup(app: String) = "Put $app in a group"
     const val W_TOTAL_TITLE = "Your daily goal"
     const val W_TOTAL_SUB = "How much phone time do you want each day?"
-    const val W_TOTAL_HELP = "This counts every app except the ones you made Essential or Not counted. When you reach it, those apps pause until midnight."
+    const val W_TOTAL_HELP = "This counts every app except the ones you made Not counted. When you reach it, those apps pause until midnight. Essential apps still open."
     const val W_STEP_TITLE = "Get there step by step"
     fun stepToward(fromMin: Int, goalMin: Int) =
         "Start at ${minutes(StepDown.roundedUp(fromMin))} and drop 10% each week until you reach ${minutes(goalMin)}."
@@ -658,6 +762,26 @@ object Copy {
     // Settings: change speed
     const val GRACE_PERIOD = "Grace period"
     fun graceUntil(at: Long, zone: ZoneId) = "On until ${dayAndTime(at, zone)}"
+
+    // System apps
+    const val SYSTEM_APPS = "System apps"
+    const val SYSTEM_APPS_SUB = "Your phone needs these. ControlMe never blocks or counts them."
+    const val SYSTEM_APPS_HELP = "ControlMe finds these apps by what they do on your phone. You can't add or remove them. If one is missing, it follows your rules like any other app."
+    fun systemParts(n: Int) = if (n == 1) "1 part of Android with no icon" else "$n parts of Android with no icon"
+    const val SHOW = "Show"
+    const val HIDE = "Hide"
+    fun systemJob(j: SystemJob) = when (j) {
+        SystemJob.Launcher -> "Home screen"
+        SystemJob.Keyboard -> "Keyboard"
+        SystemJob.Phone -> "Phone calls"
+        SystemJob.Emergency -> "Emergency help"
+        SystemJob.Settings -> "Android's settings"
+        SystemJob.Clock -> "Clock and alarms"
+        SystemJob.Accessibility -> "Accessibility service"
+        SystemJob.Vpn -> "VPN"
+        SystemJob.Wallpaper -> "Live wallpaper"
+        SystemJob.Background -> "Part of Android"
+    }
 
     // Add apps to a group
     const val SEARCH = "Search"

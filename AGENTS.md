@@ -39,6 +39,7 @@ All user-facing strings live in `core/src/main/kotlin/app/controlme/core/Copy.kt
 - App tests: `./gradlew :app:testDebugUnitTest`
 - Debug APK: `./gradlew :app:assembleDebug` (output: `app/build/outputs/apk/debug/app-debug.apk`)
 - Mockups: `python3 tools/mockups/gen.py docs/mockups`
+- Website lists: `tools/sites/update.sh` downloads new copies into `app/src/main/assets/sites`
 - Screen pictures: `./gradlew :app:testDebugUnitTest` also draws each screen to `app/build/screens/`. Compare them with `docs/mockups/` after UI changes.
 
 Run commands inside `nix develop`. The flake (`flake.nix`) gives you JDK 21 and the Android SDK, and writes `local.properties`. Add new build tools to the flake, not to your machine. Without Nix, set `sdk.dir` in `local.properties` (this file isn't committed). The cloud environment's setup script installs the SDK at `/opt/android-sdk`.

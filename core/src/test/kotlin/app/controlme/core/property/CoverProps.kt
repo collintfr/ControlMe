@@ -14,6 +14,7 @@ class CoverProps : FunSpec({
         Arb.bind(Gens.pkg, Arb.enum<BlockReason>(), Arb.long().orNull(), left, Arb.boolean()) { p, r, at, n, can -> Effect.Block(p, r, at, n, can) },
         Arb.bind(left, Arb.boolean()) { n, can -> Effect.Guard(n, can) },
         Arb.bind(Gens.target, Arb.string()) { t, what -> Cover.Earn(t, what) },
+        Gens.pkg.orNull().map { Cover.Emergency(it) },
     )
 
     test("a cover is the same after it's saved and read back") {

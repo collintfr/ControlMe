@@ -39,12 +39,14 @@ fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit, startByGroup
     var showAll by rememberSaveable { mutableStateOf(false) }
     var untracked by rememberSaveable { mutableStateOf(false) }
     val used = if (untracked) t.apps else t.trackedApps
-    val groups = remember(state.rules, used) { Summary.byGroup(state.rules, used) }
+    val groups = remember(state.rules, used) { Summary.byGroup(state.rules, used, t.siteUse) }
     val rows = if (byGroup) groups.size else used.size
     val shown = if (showAll) rows else minOf(rows, TOP_ROWS)
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item { ScreenTitle(Copy.TODAY, Copy.date(today)) }
+        t.emergencyUntil?.let { ends -> item { EmergencyOnCard(Copy.emergencyUntil(ends, now, zone)) { engine.send { Event.EmergencyEnded(it) } } } }
+        if (!t.emergencyReady) item { EmergencyUsedCard(Core.canOverride(state, engine.env, now, Bank.Apps), t.overridesLeft) }
         if (state.newApps.isNotEmpty()) item {
             NewAppsCard(state.newApps, onSort = { go(Route.SortNewApps) }) { engine.send { Event.NewAppsSorted(state.newApps.toSet(), it) } }
         }
@@ -68,6 +70,11 @@ fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit, startByGroup
                 CardBox(Modifier.padding(vertical = 6.dp), onClick = { go(Route.Lockdown) }) {
                     SettingRow(Copy.lockdownStarts(next.startsAt, zone), Copy.lockdownUntil(next.endsAt, zone))
                 }
+            }
+        }
+        if (t.emergencyReady && t.emergencyUntil == null) item {
+            LinkCard(Copy.EMERGENCY_BUTTON, Copy.emergencySub(state.rules.emergencyHours), Modifier.padding(vertical = 6.dp)) {
+                CoverActivity.show(context, Cover.Emergency())
             }
         }
         item {
@@ -102,6 +109,23 @@ fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit, startByGroup
     }
 }
 
+/** Shows while an emergency runs. */
+@Composable
+private fun EmergencyOnCard(title: String, onEnd: () -> Unit) = CardBox(Modifier.padding(vertical = 8.dp), color = Palette.WarnBg) {
+    SettingRow(title, Copy.EMERGENCY_ON_BODY) { TextButton(onEnd) { Text(Copy.EMERGENCY_END, color = Palette.Warn) } }
+}
+
+/** Stays at the top of Today until you get your emergency back. */
+@Composable
+private fun EmergencyUsedCard(canEarn: Boolean, left: Int?) {
+    val context = LocalContext.current
+    PaddedCard(Modifier.padding(vertical = 8.dp), color = Palette.WarnBg) {
+        Text(Copy.EMERGENCY_USED, color = Palette.Warn, style = MaterialTheme.typography.titleMedium)
+        Hint(Copy.emergencyUsedBody(canEarn, left), Modifier.padding(vertical = 6.dp))
+        if (canEarn) Button({ CoverActivity.show(context, Cover.Earn(OverrideTarget.EmergencyRefill, Copy.EMERGENCY_WHAT)) }) { Text(Copy.EMERGENCY_GET_BACK) }
+    }
+}
+
 @Composable
 private fun NewAppsCard(pkgs: List<String>, onSort: () -> Unit, onSkip: () -> Unit) {
     PaddedCard(Modifier.padding(vertical = 8.dp)) {
@@ -121,11 +145,13 @@ private fun NewAppsCard(pkgs: List<String>, onSort: () -> Unit, onSkip: () -> Un
 @Composable
 private fun TimeRing(t: Today, pace: Boolean) {
     Box(Modifier.fillMaxWidth().height(220.dp).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-        Ring(t.share, Modifier.size(190.dp), color = if (t.share >= 1f) Palette.Warn else Palette.Accent)
+        Ring(t.share, Modifier.size(190.dp), color = if (t.overMs != null) Palette.Bad else Palette.Accent)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(Copy.duration(t.usedMs), style = MaterialTheme.typography.headlineLarge)
             Text(Copy.usedOf(t.limitMin), color = Palette.Muted)
-            t.leftMs?.let { Text(Copy.left(it), color = Palette.Accent, fontWeight = FontWeight.SemiBold) }
+            val over = t.overMs
+            if (over != null) Text(Copy.over(over), color = Palette.Bad, fontWeight = FontWeight.SemiBold)
+            else t.leftMs?.let { Text(Copy.left(it), color = Palette.Accent, fontWeight = FontWeight.SemiBold) }
         }
     }
     t.nextStep?.let { (day, min) ->
@@ -154,11 +180,12 @@ private fun AppUseRow(a: AppUse, go: (Route) -> Unit) {
     val context = LocalContext.current
     val label = remember(a.pkg) { context.catalog.label(a.pkg) }
     val sub = buildList {
+        if (a.isSite) add(Copy.WEBSITE)
         add(Copy.usedOfLimit(a.usedMs, a.limitMin))
         a.maxOpens?.let { add(Copy.openedOf(a.opens, it)) }
-        if (!a.counts) add(Copy.kindName(Group.NotCounted)) else if (a.limitMin == null && a.maxOpens == null) add(Copy.NO_LIMIT)
-    }.joinToString(" · ")
-    UseRow(label, sub, a.limitMin, a.usedMs, onClick = { go(Route.AppRules(a.pkg)) }) { AppIcon(a.pkg, 34.dp) }
+        if (!a.counts && !a.isSite) add(Copy.kindName(Group.NotCounted)) else if (a.limitMin == null && a.maxOpens == null) add(Copy.NO_LIMIT)
+    }.plus(listOfNotNull(a.emergencyMs.takeIf { it >= Time.MINUTE }?.let(Copy::inEmergency))).joinToString(" · ")
+    UseRow(label, sub, a.limitMin, a.usedMs, onClick = { go(if (a.isSite) Route.Website(a.pkg) else Route.AppRules(a.pkg)) }) { AppIcon(a.pkg, 34.dp) }
 }
 
 @Composable

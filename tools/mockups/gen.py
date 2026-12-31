@@ -100,11 +100,17 @@ def back(title, sub=None):
     return s
 
 
+def globe(cx, cy, rad, col):
+    return (f'<circle cx="{cx}" cy="{cy}" r="{rad}" fill="none" stroke="{col}" stroke-width="2"/>'
+            f'<ellipse cx="{cx}" cy="{cy}" rx="{rad*0.47:.1f}" ry="{rad}" fill="none" stroke="{col}" stroke-width="2"/>'
+            f'<line x1="{cx-rad}" y1="{cy}" x2="{cx+rad}" y2="{cy}" stroke="{col}" stroke-width="2"/>')
+
+
 def nav(active):
-    items = ["Today", "Apps", "Plan", "Settings"]
+    items = ["Today", "Apps", "Websites", "Plan", "Settings"]
     s = r(0, 724, W, 76, 0, SURF) + f'<line x1="0" y1="724" x2="{W}" y2="724" stroke="{LINE}"/>'
     for i, name in enumerate(items):
-        cx = 45 + i * 90
+        cx = 36 + i * 72
         on = name == active
         col = TXT if on else MUTED
         if on:
@@ -117,6 +123,8 @@ def nav(active):
             for dx in (-5, 5):
                 for dy in (-5, 5):
                     s += r(cx + dx - 3.5, cy + dy - 3.5, 7, 7, 2, col)
+        elif name == "Websites":
+            s += globe(cx, cy, 8, col)
         elif name == "Plan":
             for k, hh in enumerate((14, 10, 6)):
                 s += r(cx - 8 + k * 6, cy + 7 - hh, 4, hh, 1, col)
@@ -292,7 +300,7 @@ def times_up():
     s += t(180, 190, "You've used your 2h 30m", 22, 700, TXT, "middle")
     s += t(180, 218, "for today.", 22, 700, TXT, "middle")
     s += t(180, 252, "Apps that count toward your total are", 14, 400, MUTED, "middle")
-    s += t(180, 272, "paused until 12:00 AM. Other apps still work.", 14, 400, MUTED, "middle")
+    s += t(180, 272, "paused until 12:00 AM. Essential apps still open.", 14, 400, MUTED, "middle")
     s += button(24, 300, 312, "Close YouTube", "filled")
     s += f'<line x1="24" y1="384" x2="336" y2="384" stroke="{LINE}"/>'
     s += t(24, 420, "Need more time?", 17, 700)
@@ -589,7 +597,92 @@ def widgets():
     svg("14-widgets.svg", s, h)
 
 
+# ---------- 15 Over your limit ----------
+def over_limit():
+    h = 470
+    s = t(24, 44, "Over your limit", 20, 700)
+    s += ring(180, 170, 82, 1, BAD)
+    s += t(180, 168, "2h 16m", 30, 700, TXT, "middle") + t(180, 192, "of 1h 4m", 14, 400, MUTED, "middle")
+    s += t(180, 212, "1h 12m over", 14, 600, BAD, "middle")
+    s += r(24, 290, 148, 148, 28, SURF) + ring(98, 364, 52, 1, BAD, 9)
+    s += t(98, 366, "1h 12m", 18, 700, BAD, "middle") + t(98, 384, "over", 12, 400, BAD, "middle")
+    s += r(188, 290, 148, 148, 28, SURF) + ring(222, 324, 18, 1, BAD, 5)
+    s += t(252, 324, "1h 12m", 16, 700, BAD) + t(252, 340, "over", 11, 400, BAD)
+    for i, (n, v) in enumerate([("YouTube", "52m"), ("Messages", "38m"), ("Reddit", "21m")]):
+        s += t(204, 370 + i * 24, n, 12, 500) + t(320, 370 + i * 24, v, 12, 600, MUTED, "end")
+    svg("15-over-limit.svg", s, h)
+
+
+# ---------- 16 Emergency ----------
+def emergency():
+    s = status_bar()
+    s += t(24, 130, "Turn off every limit", 24, 700) + t(24, 160, "for 24 hours?", 24, 700)
+    points = ["Limits, blocks, waits, lockdown, and", "reminders all stop.", "ControlMe records your time, but it",
+              "doesn't count.", "You can use this once. To get it back,", "you must spend an app override."]
+    s += card(16, 190, 328, 172, SURF, 18)
+    for i, ln in enumerate(points):
+        if i % 2 == 0:
+            s += t(32, 220 + i * 26, "•", 14, 700, BAD)
+        s += t(48, 220 + i * 26, ln, 14)
+    s += button(24, 394, 312, "Start emergency") + button(24, 458, 312, "Cancel", "outline")
+    s += t(24, 560, "TODAY, AFTER YOU USE IT", 12, 700, MUTED, extra='letter-spacing="1.2"')
+    s += r(16, 574, 328, 140, 18, "#2A2416")
+    s += t(32, 602, "You've used your emergency", 15, 700, WARN)
+    s += t(32, 626, "Spend 1 app override to get it back,", 13, 400, MUTED)
+    s += t(32, 644, "so it's ready when you need it.", 13, 400, MUTED)
+    s += button(32, 660, 150, "Get it back", h=40)
+    svg("16-emergency.svg", s)
+
+
+# ---------- 17 Websites ----------
+def websites():
+    s = status_bar()
+    s += t(24, 76, "Websites", 28, 700)
+    s += button(16, 96, 328, "+ Add a website", h=48)
+    sections = [
+        ("Your websites", [("reddit.com", "In Social · 1h a day · 8m today", MUTED), ("news.example.org", "20m a day · 4m today", MUTED)]),
+        ("Categories", [("Adult websites", "Blocked", BAD), ("Social media websites", "30m a day · 8m today", MUTED),
+                        ("Gambling websites", "This has no rules.", MUTED)]),
+        ("Your browsers", [("Chrome", "Works", ACC), ("Firefox", "Works", ACC)]),
+    ]
+    y = 172
+    for head, items in sections:
+        s += t(24, y, head.upper(), 12, 700, MUTED, extra='letter-spacing="1.2"')
+        y += 10
+        s += card(16, y, 328, 54 * len(items), SURF, 18)
+        for i, (name, sub, col) in enumerate(items):
+            yy = y + i * 54
+            if i:
+                s += f'<line x1="32" y1="{yy}" x2="328" y2="{yy}" stroke="{LINE}"/>'
+            if head == "Your browsers":
+                s += avatar(28, yy + 11, name, 32)
+            else:
+                s += r(28, yy + 11, 32, 32, 9, SURF2) + globe(44, yy + 27, 9, ACC)
+            s += t(74, yy + 24, name, 15, 600) + t(74, yy + 42, sub, 12, 400, col)
+        y += 54 * len(items) + 28
+    s += nav("Websites")
+    svg("17-websites.svg", s)
+
+
+# ---------- 18 Website cover ----------
+def website_cover():
+    s = status_bar()
+    s += r(16, 44, 328, 44, 22, SURF2) + t(40, 71, "instagram.com", 14, 400, MUTED)
+    s += '<defs><radialGradient id="g" cx="50%" cy="45%" r="70%"><stop offset="0" stop-color="#1D2350"/><stop offset="1" stop-color="#0B0D12"/></radialGradient></defs>'
+    s += r(0, 100, W, 700, 0, "url(#g)")
+    s += r(148, 150, 64, 64, 18, SURF2) + globe(180, 182, 18, ACC)
+    s += t(180, 262, "You've used your 30m on", 22, 700, TXT, "middle") + t(180, 290, "Social media websites.", 22, 700, TXT, "middle")
+    s += t(180, 322, "It opens again at 12:00 AM.", 14, 400, MUTED, "middle")
+    s += button(24, 350, 312, "Go back")
+    s += t(180, 424, "To leave, go back or enter another address.", 12, 400, MUTED, "middle")
+    s += button(24, 440, 312, "Earn an override", "outline")
+    s += t(180, 520, "You have 2 app overrides left this week.", 13, 400, DIM, "middle")
+    s += t(180, 562, "Emergency", 14, 600, BAD, "middle")
+    svg("18-website-cover.svg", s)
+
+
 for fn in (today, apps, app_rules, breather, times_up, reason, slider, tap_order, lockdown,
-           lockdown_schedule, plan, settings, guard, widgets):
+           lockdown_schedule, plan, settings, guard, widgets,
+           over_limit, emergency, websites, website_cover):
     fn()
 print("done")

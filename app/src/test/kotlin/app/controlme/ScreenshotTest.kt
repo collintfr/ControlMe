@@ -1,5 +1,6 @@
 package app.controlme
 
+import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -126,8 +127,9 @@ class ScreenshotTest {
     @Test fun todayGroups() = todayShot("01b-today-groups") { Tall { TodayScreen(ready, {}, startByGroup = true) } }
     @Test fun todayApps() = todayShot("01c-today-apps") { Tall { TodayScreen(ready, {}) } }
     /** Draws a widget at [w] x [h] dp, the way a launcher would. */
-    private fun widget(name: String, w: Int, h: Int, medium: Boolean, locked: Boolean = false) {
+    private fun widget(name: String, w: Int, h: Int, medium: Boolean, locked: Boolean = false, prepare: () -> Unit = {}) {
         useToday()
+        prepare()
         val s = ctx.engine.state.value
         val m = Time.minuteOfDay(ctx.engine.time(), ctx.engine.env.zone)
         // Lockdown is either on now, or hours away, at any time of day.
@@ -189,6 +191,56 @@ class ScreenshotTest {
     @Test fun widgetTinyLocked() = widget("44-widget-small-lockdown", 70, 70, medium = false, locked = true)
     @Test fun widgetSmallBig() = widget("45-widget-small-2x2", 150, 150, medium = false)
 
+    /** 1h 12m past a limit. */
+    private fun goOver() = ctx.engine.run {
+        val used = Summary.today(env, state.value, time()).usedMs / Time.MINUTE
+        replaceState(state.value.copy(rules = state.value.rules.copy(totalPlan = null, dailyTotalMin = (used - 72).toInt())))
+    }
+    @Test fun todayOver() { useToday(); goOver(); shot("01d-today-over") { TodayScreen(ready, {}) } }
+    @Test fun widgetOver() = widget("49-widget-over", 165, 185, medium = true) { goOver() }
+    @Test fun widgetWideOver() = widget("49b-widget-over-wide", 330, 70, medium = true) { goOver() }
+    @Test fun widgetTinyOver() = widget("49c-widget-over-small", 70, 70, medium = false) { goOver() }
+    @Test fun widgetBigOver() = widget("49d-widget-over-2x2", 150, 150, medium = false) { goOver() }
+    @Test fun widgetEmergency() = widget("49e-widget-emergency", 165, 185, medium = true) { useEmergency(on = true) }
+    @Test fun widgetTinyEmergency() = widget("49f-widget-emergency-small", 70, 70, medium = false) { useEmergency(on = true) }
+
+    /** Website rules, with some time today. */
+    private fun withSites() {
+        useToday()
+        ctx.installFake("com.android.chrome", "Chrome", handles = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com/")).addCategory(Intent.CATEGORY_BROWSABLE))
+        ctx.installFake("com.example.odd", "Odd Browser", handles = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com/")).addCategory(Intent.CATEGORY_BROWSABLE))
+        val s = ctx.engine.state.value
+        val now = ctx.engine.time()
+        val social = s.rules.groups.getValue("social")
+        ctx.engine.replaceState(s.copy(
+            rules = s.rules.copy(
+                apps = s.rules.apps + mapOf(
+                    "site:news.example.org" to AppRules(Group.Controlled, dailyLimitMin = 20, breatherSec = 15),
+                    SiteCategory.Adult.key to AppRules(Group.Banned),
+                    SiteCategory.Social.key to AppRules(Group.Controlled, dailyLimitMin = 30),
+                ),
+                groups = s.rules.groups + ("social" to social.copy(apps = social.apps + "site:reddit.com")),
+                siteExceptions = mapOf(SiteCategory.Social to setOf("linkedin.com")),
+            ),
+            siteUse = mapOf(Time.day(now, ctx.engine.env.zone) to mapOf("com.android.chrome|site:reddit.com|sites:social" to 8 * Time.MINUTE,
+                "com.android.chrome|site:news.example.org" to 4 * Time.MINUTE)),
+            browsers = mapOf("com.android.chrome" to BrowserCheck(lastReadAt = now), "com.example.odd" to BrowserCheck(lastFailedAt = now)),
+        ))
+    }
+    @Test fun websites() { withSites(); shot("60-websites") { Tall { WebsitesScreen {} } } }
+    @Test fun website() { withSites(); shot("61-website") { Tall { WebsiteScreen("site:reddit.com", {}, {}) } } }
+    @Test fun websiteOwnRules() { withSites(); shot("61b-website-own") { Tall { WebsiteScreen("site:news.example.org", {}, {}) } } }
+    @Test fun websiteCategory() { withSites(); shot("62-website-category") { Tall { WebsiteScreen(SiteCategory.Social.key, {}, {}) } } }
+    @Test fun websiteGroup() { withSites(); shot("63-group-with-website") { Tall { GroupScreen("social", {}, avg) } } }
+    @Test fun todayWebsites() { withSites(); shot("64-today-websites") { Tall { TodayScreen(ready, {}) } } }
+    private fun siteCover(name: String, c: Cover) { withSites(); shot(name) {
+        Box(Modifier.padding(top = 80.dp)) { app.controlme.ui.cover.ShieldScreen(c, hasBar = true) {} }
+    } }
+    @Test fun websiteLimit() = siteCover("65-website-limit",
+        Effect.Block("site:instagram.com", BlockReason.AppLimit, ctx.engine.time() + 3 * Time.HOUR, 2, true, rule = SiteCategory.Social.key))
+    @Test fun websiteBlocked() = siteCover("66-website-blocked",
+        Effect.Block("site:adult.example", BlockReason.Banned, null, 2, false, rule = SiteCategory.Adult.key))
+
     private fun history() {
         val s = ctx.engine.state.value
         val day = Time.day(ctx.engine.time(), ctx.engine.env.zone)
@@ -206,7 +258,7 @@ class ScreenshotTest {
     @Test fun trendsEmpty() { useToday(); shot("36-trends-empty") { TrendsScreen(null, {}, {}) } }
 
     @Test fun bottomMenu() = shot("32-bottom-menu") {
-        androidx.compose.foundation.layout.Column { repeat(4) { app.controlme.ui.BottomMenu(it) {} } }
+        androidx.compose.foundation.layout.Column { repeat(5) { app.controlme.ui.BottomMenu(it) {} } }
     }
     private fun todayShot(name: String, content: @Composable () -> Unit) { useToday(); shot(name, content) }
     private fun planWith(p: StepDownPlan?) {
@@ -231,6 +283,9 @@ class ScreenshotTest {
     @Test fun timesUp() = shot("05-times-up") {
         CoverScreen(Effect.Block("com.android.chrome", BlockReason.DailyTotal, ctx.engine.time() + 3 * Time.HOUR, 2, true), {}, {})
     }
+    @Test fun shield() = shot("05b-shield") {
+        app.controlme.ui.cover.ShieldScreen(Effect.Block("com.reddit.frontpage", BlockReason.AppLimit, ctx.engine.time() + 3 * Time.HOUR, 2, true)) {}
+    }
     @Test fun reason() = shot("06-reason") { Box(Modifier.padding(24.dp)) { ChallengeScreen(ChallengeKind.Reason, Copy.whyNeed(OverrideTarget.App(YT), "YouTube"), {}, {}) } }
     @Test fun slider() = shot("07-slider") { Box(Modifier.padding(24.dp)) { ChallengeScreen(ChallengeKind.Slider, "YouTube", {}, {}) } }
     @Test fun tap() = shot("08-tap") { Box(Modifier.padding(24.dp)) { ChallengeScreen(ChallengeKind.TapOrder, "YouTube", {}, {}) } }
@@ -240,6 +295,22 @@ class ScreenshotTest {
     @Test fun lockdownSchedule() = shot("10-lockdown-schedule") { LockdownScreen {} }
     @Test fun plan() = shot("11-plan") { PlanScreen(null, {}, {}) }
     @Test fun settings() = shot("12-settings") { SettingsScreen(ready) {} }
+    @Test fun systemApps() {
+        ctx.installFake("com.example.launcher", "Nova Launcher", handles = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
+        ctx.installFake("com.example.clock", "Clock", system = true, handles = Intent(android.provider.AlarmClock.ACTION_SET_ALARM))
+        ctx.installFake("com.example.shell", "Android Shell", system = true, handles = Intent("com.example.NOTHING"))
+        shot("12b-system-apps") { SystemAppsScreen {} }
+    }
+    @Test fun emergencyAsk() = shot("18-emergency-ask") { CoverScreen(Cover.Emergency(), {}, {}) }
+    @Test fun emergencyRefill() = shot("18b-emergency-refill") {
+        CoverScreen(Cover.Earn(OverrideTarget.EmergencyRefill, Copy.EMERGENCY_WHAT), {}, {})
+    }
+    private fun useEmergency(on: Boolean) = ctx.engine.run {
+        val s = Core.step(env, state.value, Event.EmergencyStarted(time())).state
+        replaceState(if (on) s else Core.step(env, s, Event.EmergencyEnded(time())).state)
+    }
+    @Test fun emergencyOn() { useToday(); useEmergency(on = true); shot("19-emergency-on") { TodayScreen(ready, {}) } }
+    @Test fun emergencyUsed() { useToday(); useEmergency(on = false); shot("19b-emergency-used") { TodayScreen(ready, {}) } }
     @Test fun guard() = shot("13-guard") { CoverScreen(Effect.Guard(2, true), {}, {}) }
     @Test fun banned() = shot("14-banned") {
         CoverScreen(Effect.Block("com.zhiliaoapp.musically", BlockReason.Banned, null, 2, false), {}, {})

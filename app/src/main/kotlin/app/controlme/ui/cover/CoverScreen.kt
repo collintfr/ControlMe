@@ -31,6 +31,8 @@ import kotlinx.coroutines.delay
 private sealed interface Stage {
     data object Main : Stage
     data class Challenge(val kind: ChallengeKind, val target: OverrideTarget, val what: String) : Stage
+    data class Emergency(val open: String) : Stage
+    data class Picker(val target: OverrideTarget, val what: String) : Stage
     data class ChooseTime(val target: OverrideTarget, val what: String) : Stage
 }
 
@@ -46,24 +48,36 @@ fun CoverScreen(request: Cover, onLeave: () -> Unit, onFinish: () -> Unit) {
         engine.send { Event.OverrideEarned(target, minutes, it) }
         onFinish()
     }
+    val startEmergency: (String?) -> Unit = { open ->
+        engine.send { Event.EmergencyStarted(it, open) }
+        onFinish()
+    }
+    /** Opens another cover's screen inside this one. */
+    fun more(c: Cover) {
+        stage = when (c) {
+            is Cover.Emergency -> Stage.Emergency(c.open.orEmpty())
+            is Cover.Earn -> Stage.Picker(c.target, c.what)
+            else -> stage
+        }
+    }
 
-    Box(
-        Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Palette.Glow, Palette.Bg), radius = 1400f))
-            .systemBarsPadding().padding(24.dp),
-    ) {
+    CoverFrame {
         when (val s = stage) {
             Stage.Main -> when (request) {
-                is Effect.Breather -> BreatherScreen(request, onLeave) {
+                is Effect.Breather -> BreatherScreen(request, onLeave, ::more) {
                     engine.send { Event.BreatherDone(request.pkg, it) }
                     onFinish()
                 }
-                is Effect.Block -> BlockScreen(request, onLeave, earn)
+                is Effect.Block -> BlockScreen(request, onLeave, ::more, earn)
                 is Effect.Guard -> GuardScreen(request, onLeave, earn)
                 is Cover.Earn -> ChallengePicker(request.target, request.what, onLeave, earn)
+                is Cover.Emergency -> EmergencyScreen(onLeave) { startEmergency(request.open) }
             }
+            is Stage.Emergency -> EmergencyScreen({ stage = Stage.Main }) { startEmergency(s.open) }
+            is Stage.Picker -> ChallengePicker(s.target, s.what, { stage = Stage.Main }, earn)
             is Stage.Challenge -> ChallengeScreen(s.kind, Copy.whyNeed(s.target, s.what), onCancel = onLeave) {
                 // A waiting change starts for good, so there's no time to choose.
-                if (s.target is OverrideTarget.Pending) { stage = Stage.Main; earned(s.target, 1) }
+                if (!s.target.timed) { stage = Stage.Main; earned(s.target, 1) }
                 else stage = Stage.ChooseTime(s.target, s.what)
             }
             is Stage.ChooseTime -> ChooseTimeScreen(s.what, s.target) { earned(s.target, it) }
@@ -71,8 +85,28 @@ fun CoverScreen(request: Cover, onLeave: () -> Unit, onFinish: () -> Unit) {
     }
 }
 
+/** What the shield shows over a blocked app. Challenges open in [CoverActivity], because they need a keyboard.
+ * [hasBar] means you can still reach the browser's address bar. */
 @Composable
-private fun BreatherScreen(r: Effect.Breather, onClose: () -> Unit, onOpen: () -> Unit) {
+fun ShieldScreen(c: Cover, hasBar: Boolean = false, onClose: () -> Unit) {
+    val context = LocalContext.current
+    CoverFrame {
+        when (c) {
+            is Effect.Breather -> BreatherScreen(c, onClose, { CoverActivity.show(context, it) }) { context.engine.send { Event.BreatherDone(c.pkg, it) } }
+            is Effect.Block -> BlockScreen(c, onClose, { CoverActivity.show(context, it) }, earn = null, hasBar)
+            else -> {}
+        }
+    }
+}
+
+@Composable
+private fun CoverFrame(content: @Composable BoxScope.() -> Unit) = Box(
+    Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Palette.Glow, Palette.Bg), radius = 1400f)).systemBarsPadding().padding(24.dp),
+    content = content,
+)
+
+@Composable
+private fun BreatherScreen(r: Effect.Breather, onClose: () -> Unit, onMore: (Cover) -> Unit, onOpen: () -> Unit) {
     val context = LocalContext.current
     val name = remember(r.pkg) { context.catalog.label(r.pkg) }
     var left by remember(r) { mutableIntStateOf(r.seconds) }
@@ -95,34 +129,80 @@ private fun BreatherScreen(r: Effect.Breather, onClose: () -> Unit, onOpen: () -
         }
         Text(Copy.opensToday(name, r.opensToday), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
         Text(Copy.STILL_WANT, color = Palette.Muted, modifier = Modifier.padding(top = 4.dp, bottom = 32.dp))
-        BigButton(Copy.close(name), onClick = onClose)
+        BigButton(if (Sites.isSite(r.pkg)) Copy.GO_BACK else Copy.close(name), onClick = onClose)
         Gap()
         BigButton(Copy.openIn(name, left), enabled = left == 0, outlined = true, onClick = onOpen)
+        EmergencyButton(r.pkg, onMore)
     }
 }
 
+/** Why the app is blocked. The shield can't show challenges, so it passes no [earn] and opens them with [onMore]. */
 @Composable
-private fun BlockScreen(r: Effect.Block, onClose: () -> Unit, earn: Earn) {
+private fun BlockScreen(r: Effect.Block, onClose: () -> Unit, onMore: (Cover) -> Unit, earn: Earn?, hasBar: Boolean = false) {
     val context = LocalContext.current
     val engine = context.engine
     val name = remember(r.pkg) { context.catalog.label(r.pkg) }
     val state = rememberState()
-    val limit = Limits.behind(r.reason, state, Time.day(engine.time(), engine.env.zone), r.pkg)
+    val site = Sites.isSite(r.pkg)
+    val limit = Limits.behind(r.reason, state, Time.day(engine.time(), engine.env.zone), r.rule)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
         Gap(24.dp)
         AppIcon(r.pkg, 64.dp)
         Gap(24.dp)
-        Text(Copy.blockTitle(r.reason, name, limit, state.rules.groupOf(r.pkg)?.second?.name), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-        Text(Copy.blockBody(r.reason, r.opensAgainAt, engine.env.zone), color = Palette.Muted, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp, bottom = 24.dp))
-        BigButton(Copy.close(name), onClick = onClose)
-        if (r.reason == BlockReason.Banned) {
+        Text(Copy.blockTitle(r, limit, state.rules.groupOf(r.rule)?.second?.name, context.catalog::label), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        Text(Copy.blockBody(r.reason, r.opensAgainAt, engine.env.zone, site), color = Palette.Muted, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp, bottom = 24.dp))
+        BigButton(if (Sites.isSite(r.pkg)) Copy.GO_BACK else Copy.close(name), onClick = onClose)
+        if (site && earn == null) Hint(Copy.closeSite(hasBar), Modifier.padding(top = 8.dp))
+        if (site && r.reason == BlockReason.Banned) Unit
+        else if (r.reason == BlockReason.Banned) {
             Gap()
             BigButton(Copy.UNINSTALL, outlined = true) { context.startActivity(uninstallIntent(r.pkg)) }
+        } else if (earn == null) {
+            Gap()
+            BigButton(Copy.EARN, enabled = r.canOverride, outlined = true) { onMore(r) }
+            Text(Copy.overridesLeftLine(r.overridesLeft, Bank.Apps), color = Palette.Dim, modifier = Modifier.padding(top = 16.dp))
         } else {
             HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(vertical = 24.dp))
             val target = if (r.reason == BlockReason.Lockdown) OverrideTarget.Lockdown else OverrideTarget.App(r.pkg)
             ChallengeChoices(target, name, if (r.canOverride) r.overridesLeft else 0, state.rules.overrides, earn)
         }
+        EmergencyButton(r.pkg, onMore)
+    }
+}
+
+/** Starts an emergency, or offers to earn it back if you've used it. */
+@Composable
+private fun EmergencyButton(pkg: String, onMore: (Cover) -> Unit) {
+    val engine = LocalContext.current.engine
+    val state = rememberState()
+    val canEarn = Core.canOverride(state, engine.env, engine.time(), Bank.Apps)
+    if (state.emergencyReady) {
+        TextButton({ onMore(Cover.Emergency(pkg)) }, Modifier.padding(top = 12.dp)) { Text(Copy.EMERGENCY_BUTTON, color = Palette.Bad) }
+    } else {
+        TextButton({ onMore(Cover.Earn(OverrideTarget.EmergencyRefill, Copy.EMERGENCY_WHAT)) }, Modifier.padding(top = 12.dp), enabled = canEarn) {
+            Text(if (canEarn) Copy.EMERGENCY_GET_BACK else Copy.EMERGENCY_USED)
+        }
+    }
+}
+
+/** Asks if you're sure, and says what an emergency does. */
+@Composable
+private fun EmergencyScreen(onCancel: () -> Unit, onStart: () -> Unit) {
+    val state = rememberState()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Gap(48.dp)
+        Text(Copy.emergencyAskTitle(state.rules.emergencyHours), style = MaterialTheme.typography.headlineMedium)
+        Gap(16.dp)
+        PaddedCard {
+            for (p in Copy.EMERGENCY_POINTS) Row(Modifier.padding(vertical = 6.dp)) {
+                Text("•", color = Palette.Bad, modifier = Modifier.padding(end = 10.dp))
+                Text(p)
+            }
+        }
+        Gap(32.dp)
+        BigButton(Copy.EMERGENCY_START, enabled = state.emergencyReady, onClick = onStart)
+        Gap()
+        BigButton(Copy.CANCEL, outlined = true, onClick = onCancel)
     }
 }
 
@@ -165,7 +245,7 @@ private fun ChallengePicker(target: OverrideTarget, what: String, onCancel: () -
 @Composable
 private fun ChallengeChoices(target: OverrideTarget, what: String, left: Int?, settings: OverrideSettings, earn: Earn) {
     Column(Modifier.fillMaxWidth()) {
-        Text(Copy.NEED_MORE, style = MaterialTheme.typography.titleMedium)
+        Text(if (target == OverrideTarget.EmergencyRefill) Copy.EMERGENCY_GET_BACK else Copy.NEED_MORE, style = MaterialTheme.typography.titleMedium)
         Text(Copy.earnOverride(left, target.bank), color = Palette.Muted, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp))
         if (left != 0) {
             for (k in ChallengeKind.entries.filter { it in settings.kinds }) {
@@ -182,7 +262,7 @@ private fun ChallengeChoices(target: OverrideTarget, what: String, left: Int?, s
                     }
                 }
             }
-            Hint(Copy.CHOOSE_TIME_AFTER, Modifier.padding(top = 8.dp), Palette.Dim)
+            if (target.timed) Hint(Copy.CHOOSE_TIME_AFTER, Modifier.padding(top = 8.dp), Palette.Dim)
         }
     }
 }

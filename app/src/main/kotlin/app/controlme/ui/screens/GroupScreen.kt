@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.controlme.catalog
 import app.controlme.core.*
 import app.controlme.engine.AppInfo
 import app.controlme.ui.*
@@ -34,12 +35,13 @@ fun GroupScreen(id: String, back: () -> Unit, avg: Map<String, Long> = emptyMap(
     var renaming by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
-    val groupAvg = Clusters.groupAvgMs(g, avg)
+    val shown = g.without(context.systemApps)
+    val groupAvg = Clusters.groupAvgMs(shown, avg)
 
     ScrollingScreen {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
-                ScreenTitle(g.name, Copy.appCount(g.apps.size) + if (groupAvg > 0) " · ${Copy.perDay(groupAvg)}" else "", onBack = back)
+                ScreenTitle(g.name, Copy.appCount(shown.apps.size) + if (groupAvg > 0) " · ${Copy.perDay(groupAvg)}" else "", onBack = back)
             }
             TextButton({ renaming = true }) { Text(Copy.RENAME) }
         }
@@ -56,7 +58,7 @@ fun GroupScreen(id: String, back: () -> Unit, avg: Map<String, Long> = emptyMap(
         SectionLabel(Copy.APPS_IN_GROUP)
         RowsCard {
             // Apps in the group may not be installed, but they still belong on the list.
-            val members = apps.filter { it.pkg in g.apps } + (g.apps - apps.map { it.pkg }.toSet()).map { AppInfo(it, it) }
+            val members = apps.filter { it.pkg in shown.apps } + (shown.apps - apps.map { it.pkg }.toSet()).map { AppInfo(it, context.catalog.label(it)) }
             if (members.isEmpty()) Text(Copy.NO_APPS_IN_GROUP, color = Palette.Muted, modifier = Modifier.padding(16.dp))
             for (app in members) {
                 MemberRow(app, avg[app.pkg], ownRules = state.rules.app(app.pkg).group != Group.Normal) { set(g.copy(apps = g.apps - app.pkg)) }

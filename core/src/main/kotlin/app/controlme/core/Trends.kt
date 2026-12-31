@@ -2,8 +2,8 @@ package app.controlme.core
 
 import kotlin.math.abs
 
-/** Use on one day, or a day's average for one week. [usedMs] is null when ControlMe has no record. */
-data class UsePoint(val day: Int, val usedMs: Long?, val limitMin: Int?)
+/** Use on one day, or a day's average for one week. [usedMs] is null when ControlMe has no record. [emergencyMs] isn't in it. */
+data class UsePoint(val day: Int, val usedMs: Long?, val limitMin: Int?, val emergencyMs: Long = 0L)
 
 /** Average use per day over the last 7 full days, and over the 7 days before them. */
 data class Compared(val nowMs: Long?, val beforeMs: Long?) {
@@ -40,7 +40,10 @@ object Trends {
 
     /** The last [count] days, oldest first. The last one is today so far. */
     fun byDay(s: State, env: Env, today: Int, count: Int, pkg: String? = null): List<UsePoint> =
-        (today - count + 1..today).map { UsePoint(it, usedOn(s, env, it, pkg), if (pkg == null) s.totalLimits[it] else null) }
+        (today - count + 1..today).map {
+            val emergency = if (pkg == null) Emergency.totalMs(s, env, it) else Emergency.appMs(s, it, pkg)
+            UsePoint(it, usedOn(s, env, it, pkg), if (pkg == null) s.totalLimits[it] else null, emergency)
+        }
 
     /** Average use per day for the last [count] weeks, oldest first. Weeks start on Monday. Only full days count. */
     fun byWeek(s: State, env: Env, today: Int, count: Int, pkg: String? = null): List<UsePoint> =

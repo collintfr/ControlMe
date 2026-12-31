@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import app.controlme.core.*
 import app.controlme.engine.Engine
 import app.controlme.engine.StateStore
+import app.controlme.service.ShieldTarget
 import app.controlme.service.WindowMapper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,31 @@ class ShellTest {
         assertNull(WindowMapper.foreground(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, "com.reddit", null, emptySet()))
     }
 
+    @Test fun theAppInFrontIsNeverTheKeyboardOrTheShade() {
+        fun w(pkg: String, active: Boolean = false) = WindowMapper.AppWindow(pkg, active)
+        val kbd = setOf("com.kbd")
+        assertEquals("com.reddit", WindowMapper.front(listOf(w("com.kbd", true), w("com.reddit")), kbd))
+        assertEquals("com.reddit", WindowMapper.front(listOf(w("com.android.systemui", true), w("com.reddit")), kbd))
+        // In split screen, it's the app you're using.
+        assertEquals("com.reddit", WindowMapper.front(listOf(w("com.maps"), w("com.reddit", true)), kbd))
+        assertEquals("com.android.systemui", WindowMapper.front(listOf(w("com.android.systemui")), kbd))
+        assertNull(WindowMapper.front(emptyList(), kbd))
+    }
+
+    @Test fun theShieldStaysUntilYouLeaveOrTheAppMayOpen() {
+        val t = ShieldTarget("com.yt", first = "launcher", since = 0L)
+        // The app is still coming to the front.
+        assertEquals(false, t.seen("launcher").isOver("launcher", null, 100))
+        val open = t.seen("com.yt")
+        assertEquals(false, open.isOver("com.yt", null, 60_000))
+        assertEquals(false, open.isOver(null, null, 60_000))
+        assertEquals(true, open.isOver("launcher", null, 60_000))
+        assertEquals(true, open.isOver("com.yt", "com.yt", 60_000))
+        // A banned app's store page is blocked, but the store is the app in front.
+        val store = ShieldTarget("com.tiktok", first = "com.android.vending", since = 0L).seen("com.android.vending")
+        assertEquals(false, store.isOver("com.android.vending", "com.android.vending", 60_000))
+    }
+
     /** The picker often has no icon, so ControlMe must ask Android for it by what it does. */
     @Test fun thePhonesFilePickerIsNeverBlocked() {
         ctx.installFake("com.maker.picker", system = true, handles = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE))
@@ -44,6 +70,23 @@ class ShellTest {
         // Files by Google helps other apps, but follows the rules you set for it.
         assertEquals(false, "com.google.android.apps.nbu.files" in env.alwaysAllowed)
         assertEquals(true, "com.google.android.apps.nbu.files" in env.helpers)
+    }
+
+    @Test fun appsYourPhoneNeedsAreFoundByWhatTheyDo() {
+        fun screen(action: String, category: String) = Intent(action).addCategory(category)
+        ctx.installFake("com.example.launcher", handles = screen(Intent.ACTION_MAIN, Intent.CATEGORY_HOME))
+        ctx.installFake("com.example.clock", system = true, handles = Intent(android.provider.AlarmClock.ACTION_SET_ALARM))
+        ctx.installFake("com.example.hidden", system = true, handles = Intent("com.example.NOTHING"))
+        ctx.installFake("com.example.planner")
+        val catalog = app.controlme.engine.AppCatalog(ctx)
+        val found = catalog.systemApps()
+        assertEquals(SystemJob.Launcher, found["com.example.launcher"])
+        assertEquals(SystemJob.Clock, found["com.example.clock"])
+        assertEquals(SystemJob.Background, found["com.example.hidden"])
+        assertNull(found["com.example.planner"])
+        val listed = catalog.launchable().map { it.pkg }
+        assertEquals(true, "com.example.planner" in listed)
+        assertEquals(false, "com.example.launcher" in listed)
     }
 
     @Test fun stateSavesAndLoads() {
@@ -71,5 +114,23 @@ class ShellTest {
         assertEquals(45, engine.state.value.rules.dailyTotalMin)
         Thread.sleep(100)
         assertEquals(45, StateStore(dir).load().rules.dailyTotalMin)
+    }
+
+    /** Written by a version before emergencies and websites. If it didn't load, you'd lose your rules. */
+    @Test fun stateFromAnOlderVersionStillLoads() {
+        val dir = File(ctx.cacheDir, "older").apply { mkdirs() }
+        File(dir, "state.json").writeText(
+            """{"rules":{"apps":{"yt":{"group":"Controlled","dailyLimitMin":60},"maps":{"group":"Essential"}},"dailyTotalMin":120,
+            "groups":{"g":{"name":"Social","apps":["reddit"],"rules":{"group":"Controlled","dailyLimitMin":30}}}},
+            "usage":{"20000":{"yt":60000}},"session":{"pkg":"yt","startedAt":1,"countedUntil":2},"setupDoneAt":5}""",
+        )
+        val s = StateStore(dir).load()
+        assertEquals(120, s.rules.dailyTotalMin)
+        assertEquals(AppRules(Group.Controlled, dailyLimitMin = 60), s.rules.app("yt"))
+        assertEquals(setOf("reddit"), s.rules.groups.getValue("g").apps)
+        assertEquals(60_000L, s.usage.getValue(20000)["yt"])
+        assertEquals("yt", s.session?.pkg)
+        assertEquals(true, s.emergencyReady)
+        assertEquals(24, s.rules.emergencyHours)
     }
 }

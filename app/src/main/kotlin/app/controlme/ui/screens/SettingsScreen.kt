@@ -27,7 +27,7 @@ fun SettingsScreen(protection: Protection.Status, go: (Route) -> Unit) {
         SectionLabel(Copy.RULES)
         RulesCard(state, go)
         SectionLabel(Copy.OVERRIDES)
-        OverridesCard(state.rules.overrides) { context.edit(Edit.SetOverrides(it)) }
+        OverridesCard(state.rules.overrides, state.rules.emergencyHours) { context.edit(Edit.SetOverrides(it)) }
         WaitingChanges(state) { it !is Edit.SetApp && it !is Edit.SetAppPlan && it !is Edit.SetTotalPlan }
         SectionLabel(Copy.UPDATES)
         UpdateCard(protection.installUpdates)
@@ -73,7 +73,8 @@ private fun RulesCard(state: State, go: (Route) -> Unit) {
         Link(Copy.SLEEP_LOCKDOWN, if (r.lockdown.enabled) Copy.span(r.lockdown.window) else Copy.OFF, Route.Lockdown)
         val parts = (Feed.entries + null).count { Feeds.rules(r, it).active }
         Link(Copy.PARTS, if (parts == 0) Copy.OFF else Copy.ruleCount(parts), Route.Parts)
-        Link(Copy.ESSENTIAL_APPS, Copy.appCount(r.appsTreatedAs(Group.Essential).size), Route.Lockdown)
+        Link(Copy.ESSENTIAL_APPS, Copy.appCount((r.appsTreatedAs(Group.Essential) - context.systemApps).filterNot(Sites::isSite).size), Route.Lockdown)
+        Link(Copy.SYSTEM_APPS, Copy.SYSTEM_APPS_SUB, Route.SystemApps)
     }
 }
 
@@ -86,7 +87,8 @@ private fun DelayRow(delayMin: Int, onSet: (Int) -> Unit) {
 }
 
 @Composable
-private fun OverridesCard(o: OverrideSettings, onSet: (OverrideSettings) -> Unit) {
+private fun OverridesCard(o: OverrideSettings, emergencyHours: Int, onSet: (OverrideSettings) -> Unit) {
+    val context = LocalContext.current
     RowsCard {
         for (b in Bank.entries) BudgetRow(b, o.budget(b)) { onSet(o.withBudget(b, it)) }
         Column(Modifier.padding(16.dp)) {
@@ -100,6 +102,7 @@ private fun OverridesCard(o: OverrideSettings, onSet: (OverrideSettings) -> Unit
         NumberRow(Copy.SLIDER_ROUNDS, o.sliderRounds, 1..15, 1, Copy::rounds, sub = "${o.sliderRounds}") { onSet(o.copy(sliderRounds = it)) }
         NumberRow(Copy.TAP_IN_ORDER_ROUNDS, o.tapRounds, 1..8, 1, Copy::rounds, sub = "${o.tapRounds}") { onSet(o.copy(tapRounds = it)) }
         NumberRow(Copy.REASON_LENGTH, o.reasonWords, 50..400, 10, Copy::words) { onSet(o.copy(reasonWords = it)) }
+        NumberRow(Copy.EMERGENCY_LENGTH, emergencyHours, Emergency.HOURS, 1, Copy::hours) { context.edit(Edit.SetEmergencyHours(it)) }
     }
 }
 

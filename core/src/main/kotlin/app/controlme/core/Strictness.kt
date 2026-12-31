@@ -95,7 +95,9 @@ object Strictness {
         val ra = a.effective(pkg)
         val rb = b.effective(pkg)
         val rank = higher(groupRank(ra.group), groupRank(rb.group))
-        if (rank != Dir.Same) return rank
+        // An essential app that stops counting leaves you more time for other apps.
+        val stopsCounting = Usage.counts(ra) && !Usage.counts(rb)
+        if (rank != Dir.Same) return if (stopsCounting) Dir.Looser else rank
         if (groupRank(ra.group) != 2) return Dir.Same
         val x = normalized(ra)
         val y = normalized(rb)
@@ -143,6 +145,9 @@ object Strictness {
             add(higher(a.loosenDelayMin, b.loosenDelayMin))
             add(flag(!a.grace, !b.grace))
             add(flag(a.guardSettings, b.guardSettings))
+            // A longer emergency is looser.
+            add(limit(a.emergencyHours, b.emergencyHours))
+            for (c in SiteCategory.entries) add(allowSet(a.siteExceptions[c].orEmpty(), b.siteExceptions[c].orEmpty()))
             for (f in Feed.entries + null) add(Feeds.compare(Feeds.rules(a, f), Feeds.rules(b, f)))
         },
     )
@@ -169,6 +174,10 @@ object Strictness {
             else -> r.copy(feeds = r.feeds + (e.feed to e.rules))
         }
         is Edit.SetFeedTimer -> r.copy(feedTimer = e.on)
+        is Edit.SetEmergencyHours -> r.copy(emergencyHours = e.hours.coerceIn(Emergency.HOURS))
+        is Edit.SetSiteExceptions -> r.copy(
+            siteExceptions = if (e.sites.isEmpty()) r.siteExceptions - e.category else r.siteExceptions + (e.category to e.sites),
+        )
         is Edit.ResetAll -> Rules()
     }
 }

@@ -14,7 +14,9 @@ object Gens {
     /** One of Android's own screens: never blocked, and its time counts on the app that opened it. */
     val PICKER = "picker"
     val BROWSER = "chrome"
-    val env = Env(UTC, SELF, setOf(LAUNCHER, PICKER), helpers = setOf(BROWSER, PICKER))
+    /** A keyboard opens on top of an app, and the app stays the one you're using. */
+    val KEYBOARD = "keyboard"
+    val env = Env(UTC, SELF, setOf(LAUNCHER, PICKER, KEYBOARD), helpers = setOf(BROWSER, PICKER, KEYBOARD))
 
     val pkgs = listOf("yt", "reddit", "insta", "maps", "msg", "tiktok", "chrome")
     val pkg: Arb<String> = Arb.element(pkgs)
@@ -57,6 +59,22 @@ object Gens {
         groupIds.filter { Arb.boolean().bind() }.associateWith { id ->
             group.bind().copy(apps = owner.filterValues { it == id }.keys)
         }
+    }
+
+    val hosts = listOf("reddit.com", "old.reddit.com", "x.com", "news.example.org")
+    val host: Arb<String> = Arb.element(hosts)
+    val siteKeys = listOf("site:reddit.com", "site:old.reddit.com", "site:x.com") + SiteCategory.entries.map { it.key }
+    val categories: Arb<Set<SiteCategory>> = Arb.set(Arb.enum<SiteCategory>(), 0..2)
+
+    /** Rules with websites in them. Some are in a group, maybe with apps. */
+    val siteRules: Arb<Rules> = arbitrary {
+        val r = rules.bind()
+        val inGroup = siteKeys.associateWith { Arb.element(groupIds + listOf("", "", "")).bind() }
+        r.copy(
+            apps = r.apps + Arb.map(Arb.element(siteKeys), appRules, 0, 4).bind(),
+            groups = r.groups.mapValues { (id, g) -> g.copy(apps = g.apps + inGroup.filterValues { it == id }.keys) },
+            siteExceptions = Arb.map(Arb.enum<SiteCategory>(), host.map { setOf(it) }, 0, 2).bind(),
+        )
     }
 
     val feed: Arb<Feed> = Arb.enum<Feed>()
@@ -125,6 +143,7 @@ object Gens {
             feeds = Arb.map(feed, feedRules, 0, 3).bind(),
             allFeeds = feedRules.orNull(0.6).bind() ?: FeedRules(),
             feedTimer = Arb.boolean().bind(),
+            emergencyHours = Arb.int(1..48).bind(),
         )
     }
 
@@ -142,6 +161,9 @@ object Gens {
         Arb.boolean().map { Edit.SetGuard(it) },
         Arb.bind(feed.orNull(0.3), feedRules) { f, r -> Edit.SetFeed(f, r) },
         Arb.boolean().map { Edit.SetFeedTimer(it) },
+        Arb.int(-5..60).map { Edit.SetEmergencyHours(it) },
+        Arb.bind(Arb.enum<SiteCategory>(), Arb.set(host, 0..2)) { c, h -> Edit.SetSiteExceptions(c, h) },
+        Arb.bind(Arb.element(siteKeys), appRules) { k, r -> Edit.SetApp(k, r) },
         Arb.constant(Edit.ResetAll),
     )
 
@@ -155,13 +177,14 @@ object Gens {
         Arb.constant(OverrideTarget.Settings),
         feed.map { OverrideTarget.FeedPart(it) },
         Arb.long(1L..5L).map { OverrideTarget.Pending(it) },
+        Arb.constant(OverrideTarget.EmergencyRefill),
     )
 
     /** An event without a time; the stream generator adds increasing times. */
     private val eventAt: Arb<(Long) -> Event> = Arb.choice(
-        Arb.element(pkgs + LAUNCHER + SELF + PICKER).map { p -> { t: Long -> Event.Foreground(p, t) } },
+        Arb.element(pkgs + LAUNCHER + SELF + PICKER + KEYBOARD).map { p -> { t: Long -> Event.Foreground(p, t) } },
         Arb.constant { t: Long -> Event.Tick(t) },
-        Arb.constant { t: Long -> Event.Tick(t) },
+        Arb.element(pkgs + LAUNCHER + SELF).map { p -> { t: Long -> Event.Tick(t, p) } },
         Arb.constant { t: Long -> Event.ScreenOff(t) },
         Arb.bind(pkg, Arb.boolean()) { p, l -> { t: Long -> Event.PackageAdded(p, t, l) } },
         pkg.map { p -> { t: Long -> Event.PackageRemoved(p, t) } },
@@ -173,6 +196,10 @@ object Gens {
         Arb.constant { t: Long -> Event.ServiceStarted(t) },
         Arb.bind(feed.orNull(0.2), Arb.boolean(), Arb.boolean()) { f, st, m -> { t: Long -> Event.FeedSeen(f, t, st, m) } },
         Arb.constant { t: Long -> Event.SetupFinished(t) },
+        pkg.orNull().map { p -> { t: Long -> Event.EmergencyStarted(t, p) } },
+        Arb.constant { t: Long -> Event.EmergencyEnded(t) },
+        Arb.bind(host.orNull(0.2), categories) { h, c -> { t: Long -> Event.SiteSeen(BROWSER, h, c, t) } },
+        Arb.constant { t: Long -> Event.BrowserUnreadable(BROWSER, t) },
         Arb.choice(Arb.constant(Page.ControlMeSettings), pkg.map { Page.StoreListing(it) }).map { pg -> { t: Long -> Event.GuardedPage(pg, t) } },
     )
 

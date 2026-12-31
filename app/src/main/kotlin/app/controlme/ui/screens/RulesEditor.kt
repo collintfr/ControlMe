@@ -19,17 +19,39 @@ fun RulesEditor(r: AppRules, forGroup: Boolean, set: (AppRules) -> Unit) {
         for (g in Group.entries) Chip(Copy.kindName(g), r.group == g) { set(if (g == Group.Controlled) r.copy(group = g) else AppRules(group = g)) }
     }
     Hint(Copy.kindHelp(r.group, forGroup), Modifier.padding(8.dp))
-    if (r.group != Group.Controlled) return
+    if (r.group == Group.Controlled) ControlledRules(r, site = false, set)
+}
 
+/** The same rules for a website or a category. [canBeNone] lets you turn its own rules off. */
+@Composable
+fun SiteRulesEditor(r: AppRules, canBeNone: Boolean, followsGroup: Boolean, set: (AppRules) -> Unit) {
+    val none = if (followsGroup) Copy.FOLLOW_GROUP else Copy.OFF
+    Chips {
+        if (canBeNone) Chip(none, r.group == Group.Normal) { set(AppRules()) }
+        Chip(Copy.kindName(Group.Controlled), r.group == Group.Controlled) { set(r.copy(group = Group.Controlled)) }
+        Chip(Copy.BLOCKED, r.group == Group.Banned) { set(AppRules(Group.Banned)) }
+    }
+    val help = when (r.group) {
+        Group.Controlled -> Copy.SITE_CONTROLLED
+        Group.Banned -> Copy.SITE_BLOCKED
+        else -> if (followsGroup) Copy.FOLLOW_GROUP_HELP else Copy.SITE_NORMAL
+    }
+    Hint(help, Modifier.padding(8.dp))
+    if (r.group == Group.Controlled) ControlledRules(r, site = true, set)
+}
+
+@Composable
+private fun ControlledRules(r: AppRules, site: Boolean, set: (AppRules) -> Unit) {
     SectionLabel(Copy.RULES_TURN_ON_ANY_YOU)
     RowsCard {
         NumberRule(Copy.DAILY_TIME_LIMIT, r.dailyLimitMin, 60, 5..480, 5, Copy::aDay, Copy::minutes) { set(r.copy(dailyLimitMin = it)) }
-        NumberRule(Copy.WAIT_BEFORE_OPENING, r.breatherSec, 30, 5..120, 5, Copy::secondsEachTime, Copy::seconds) { set(r.copy(breatherSec = it)) }
+        NumberRule(if (site) Copy.WAIT_EVERY_VISIT else Copy.WAIT_BEFORE_OPENING, r.breatherSec, 30, 5..120, 5, Copy::secondsEachTime, Copy::seconds) { set(r.copy(breatherSec = it)) }
         AllowedTimesRule(r.allowedTimes.firstOrNull()) { set(r.copy(allowedTimes = listOfNotNull(it))) }
-        NumberRule(Copy.OPENS_PER_DAY, r.maxOpensPerDay, 6, 1..30, 1, Copy::upToTimes, Copy::times) { set(r.copy(maxOpensPerDay = it)) }
-        RuleRow(Copy.EARN_EVERY_OPEN, Copy.NEEDS_AN_OVERRIDE_EACH_TIME, r.overrideEveryOpen) { set(r.copy(overrideEveryOpen = it)) }
+        NumberRule(if (site) Copy.VISITS_PER_DAY else Copy.OPENS_PER_DAY, r.maxOpensPerDay, 6, 1..30, 1, Copy::upToTimes, Copy::times) { set(r.copy(maxOpensPerDay = it)) }
+        RuleRow(if (site) Copy.EARN_EVERY_VISIT else Copy.EARN_EVERY_OPEN, Copy.NEEDS_AN_OVERRIDE_EACH_TIME, r.overrideEveryOpen) { set(r.copy(overrideEveryOpen = it)) }
         NumberRule(Copy.BREAK_REMINDER, r.breakReminderMin, 20, 5..120, 5, Copy::every) { set(r.copy(breakReminderMin = it)) }
-        RuleRow(Copy.COUNTS_TOWARD_DAILY_TOTAL, if (r.countsTowardTotal) Copy.ADDS_TO_YOUR_DAILY_TOTAL else Copy.DOESN_T_ADD_TO_YOUR, r.countsTowardTotal) {
+        // A website's time counts through its browser.
+        if (!site) RuleRow(Copy.COUNTS_TOWARD_DAILY_TOTAL, if (r.countsTowardTotal) Copy.ADDS_TO_YOUR_DAILY_TOTAL else Copy.DOESN_T_ADD_TO_YOUR, r.countsTowardTotal) {
             set(r.copy(countsTowardTotal = it))
         }
     }

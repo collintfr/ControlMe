@@ -145,7 +145,7 @@ class Scenarios : FunSpec({
         open(REDDIT); expectBlocked(REDDIT, BlockReason.DailyTotal)
         today().usedMs shouldBe 150 * Time.MINUTE
         Copy.blockBody(BlockReason.DailyTotal, Time.startOfDay(today + 1, zone), zone) shouldBe
-            "Apps that count toward your total are paused until 12:00 AM. Other apps still work."
+            "Apps that count toward your total are paused until 12:00 AM. Essential and Not counted apps still open."
     }
 
     story("7. Breather and opens: wait 60 seconds each time; the 7th open of the day is blocked") {
@@ -433,6 +433,106 @@ class Scenarios : FunSpec({
         edit(Edit.SetApp(NOTES, AppRules(Group.Controlled, dailyLimitMin = 10)))
         at("Sat 19:00"); edit(Edit.SetApp(NOTES, AppRules(Group.Essential)))
         state.rules.effective(NOTES).group shouldBe Group.Controlled
+    }
+
+    story("24. Swiping a block away: the block comes back while the app is in front") {
+        rules(Rules(apps = mapOf(YOUTUBE to AppRules(Group.Controlled, dailyLimitMin = 30))))
+        at("Mon 19:00"); open(YOUTUBE); use(30); expectBlocked(YOUTUBE, BlockReason.AppLimit)
+        repeat(5) { waitSeconds(1); look(YOUTUBE); expectBlocked(YOUTUBE, BlockReason.AppLimit) }
+        Usage.appMs(state, today, YOUTUBE) shouldBe 30 * Time.MINUTE
+        look(Story.LAUNCHER); blocks.shouldBeEmpty()
+    }
+
+    story("25. Typing past a limit: the keyboard doesn't stop the clock") {
+        rules(Rules(apps = mapOf(REDDIT to AppRules(Group.Controlled, dailyLimitMin = 30))))
+        at("Mon 19:00"); open(REDDIT); use(25)
+        open(KEYBOARD); look(REDDIT); expectOpen(REDDIT); use(5)
+        expectBlocked(REDDIT, BlockReason.AppLimit)
+    }
+
+    story("26. An essential planner: it always opens, and its time counts") {
+        rules(Rules(
+            dailyTotalMin = 60, breakReminderMin = 20,
+            apps = mapOf(PLANNER to AppRules(Group.Essential), MAPS to AppRules(Group.NotCounted)),
+        ))
+        at("Mon 09:00"); open(PLANNER); use(40)
+        effects.filterIsInstance<Effect.BreakReminder>().shouldBeEmpty()
+        open(MAPS); use(30)
+        today().usedMs shouldBe 40 * Time.MINUTE
+        open(YOUTUBE); use(20); expectBlocked(YOUTUBE, BlockReason.DailyTotal)
+        open(PLANNER); expectOpen(PLANNER); use(10); expectOpen(PLANNER)
+        today().usedMs shouldBe 70 * Time.MINUTE
+        Copy.over(today().overMs!!) shouldBe "10m over"
+    }
+
+    story("27. A home screen you installed: it works without any setup") {
+        // ControlMe asks what each app does, not what you call it.
+        val nova = AppFacts("com.example.launcher", jobs = setOf(SystemJob.Launcher))
+        val tailscale = AppFacts("com.tailscale.ipn", jobs = setOf(SystemJob.Vpn))
+        val firefox = AppFacts(FIREFOX, browser = true, jobs = setOf(SystemJob.Vpn))
+        SystemApps.find(listOf(nova, tailscale, firefox, AppFacts(YOUTUBE, preinstalled = true))) shouldBe
+            mapOf(nova.pkg to SystemJob.Launcher, tailscale.pkg to SystemJob.Vpn)
+
+        rules(Rules(dailyTotalMin = 0, lockdown = Lockdown(enabled = true, window = TimeWindow(8 * 60, 20 * 60))))
+        at("Mon 09:00"); home(); blocks.shouldBeEmpty(); use(30); blocks.shouldBeEmpty()
+        today().usedMs shouldBe 0L
+        open(YOUTUBE); expectBlocked(YOUTUBE, BlockReason.Lockdown)
+    }
+
+    story("28. An emergency: everything opens for a day, and it costs an override to get back") {
+        rules(Rules(
+            dailyTotalMin = 60, apps = mapOf(YOUTUBE to AppRules(Group.Controlled, dailyLimitMin = 30, breatherSec = 10)),
+            lockdown = Lockdown(enabled = true),
+        ))
+        at("Mon 15:00"); open(YOUTUBE); breatherDone(YOUTUBE); open(YOUTUBE); use(30); expectBlocked(YOUTUBE, BlockReason.AppLimit)
+        startEmergency(open = YOUTUBE)
+        effects shouldContain Effect.Launch(YOUTUBE)
+        open(YOUTUBE); expectOpen(YOUTUBE); use(60); expectOpen(YOUTUBE)
+        page(Page.ControlMeSettings); effects.filterIsInstance<Effect.Guard>().size shouldBe 1
+        at("Mon 23:00"); open(REDDIT); expectOpen(REDDIT); home()
+        today().run {
+            usedMs shouldBe 30 * Time.MINUTE
+            apps.first { it.pkg == YOUTUBE }.emergencyMs shouldBe 60 * Time.MINUTE
+            emergencyReady shouldBe false
+        }
+
+        // You can't start another one until you earn it back.
+        at("Tue 15:31"); startEmergency()
+        today().emergencyUntil shouldBe null
+        earn(OverrideTarget.EmergencyRefill, 1)
+        today().emergencyReady shouldBe true
+        today().overridesLeft shouldBe 2
+        startEmergency(); Copy.emergencyUntil(today().emergencyUntil!!, now, zone) shouldBe "Emergency until 3:31 PM on Wednesday"
+        endEmergency(); today().emergencyUntil shouldBe null
+    }
+
+    story("29. Reddit's app and website share one limit") {
+        rules(Rules(
+            dailyTotalMin = 120,
+            groups = mapOf("r" to AppGroup("Reddit", setOf(REDDIT, "site:reddit.com"), AppRules(Group.Controlled, dailyLimitMin = 30))),
+        ))
+        at("Mon 19:00"); open(REDDIT); use(20)
+        home(); open(CHROME); visit("example.org"); expectOpen(CHROME); use(5)
+        visit("old.reddit.com"); use(10)
+        expectBlocked("site:reddit.com", BlockReason.GroupLimit)
+        // Chrome stays open, and another website works.
+        visit("example.org"); effects shouldBe listOf(Effect.AllowSite)
+        // The app is blocked too, and your total counted every minute once.
+        today().usedMs shouldBe 35 * Time.MINUTE
+        home(); open(REDDIT); expectBlocked(REDDIT, BlockReason.GroupLimit)
+    }
+
+    story("30. A blocked category, with one website you allow") {
+        rules(Rules(apps = mapOf(SiteCategory.Social.key to AppRules(Group.Banned))))
+        at("Mon 09:00"); open(CHROME); visit("www.instagram.com", SiteCategory.Social)
+        expectBlocked("site:instagram.com", BlockReason.Banned)
+        visit("www.linkedin.com", SiteCategory.Social); expectBlocked("site:linkedin.com", BlockReason.Banned)
+
+        // Allowing LinkedIn is looser, so it waits a day.
+        edit(Edit.SetSiteExceptions(SiteCategory.Social, setOf("linkedin.com")))
+        visit("www.linkedin.com", SiteCategory.Social); expectBlocked("site:linkedin.com", BlockReason.Banned)
+        at("Tue 09:01"); open(CHROME); visit("www.linkedin.com", SiteCategory.Social); effects shouldBe listOf(Effect.AllowSite)
+        visit("www.instagram.com", SiteCategory.Social); expectBlocked("site:instagram.com", BlockReason.Banned)
     }
 })
 
