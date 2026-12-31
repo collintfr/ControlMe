@@ -10,9 +10,15 @@ object WindowMapper {
     /** An app's window. [active] is true for the one you're using. */
     data class AppWindow(val pkg: String, val active: Boolean)
 
-    fun foreground(eventType: Int, pkg: String?, className: String?, keyboards: Set<String>): String? {
+    /** ControlMe's own screens. Its other windows, like the shield and the feed timer, sit on top of the app you're using. */
+    private const val OWN_SCREENS = "app.controlme.ui."
+
+    /** [self] is ControlMe's own package. */
+    fun foreground(eventType: Int, pkg: String?, className: String?, keyboards: Set<String>, self: String): String? {
         if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return null
         if (pkg.isNullOrEmpty()) return null
+        // Showing a cover isn't leaving the app under it. If it were, the cover would go away and come back forever.
+        if (pkg == self && className?.startsWith(OWN_SCREENS) != true) return null
         // On some phones the recent apps screen is part of system UI. It does replace the app.
         if (pkg in overlays && className?.contains("Recents") == true) return pkg
         if (pkg in overlays || pkg in keyboards) return null

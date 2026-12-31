@@ -63,8 +63,12 @@ object Browsers {
     /** The names of [browser]'s address bar, most likely first. */
     fun barIds(browser: String): List<String> = own[browser] ?: common
 
-    /** Works out what the address bar says. Null if [nodes] has no address bar. */
-    fun read(nodes: List<BarNode>): BarReading? {
+    /**
+     * Works out what the address bar says. Null if [nodes] has no address bar, like when you scroll down a page.
+     * [ownScreen] means there's no page either: the browser shows its own screen, like a new tab or your list of tabs.
+     */
+    fun read(nodes: List<BarNode>, ownScreen: Boolean = false): BarReading? {
+        if (nodes.isEmpty() && ownScreen) return BarReading.Page(null)
         if (nodes.any { it.id == FIREFOX_TYPING || (it.focused && it.id != FIREFOX_BOX) }) return BarReading.Typing
         val bar = nodes.firstOrNull() ?: return null
         val address = if (bar.id == FIREFOX_BOX) addressInDescription(bar.description.orEmpty()) else bar.text ?: bar.description

@@ -177,7 +177,7 @@ class GuardService : AccessibilityService() {
         if (e.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) { lookSoon(); sites.changed(null) }
         val pkg = e.packageName?.toString() ?: return
         sites.changed(pkg)
-        WindowMapper.foreground(e.eventType, pkg, e.className?.toString(), keyboards)?.let { p ->
+        WindowMapper.foreground(e.eventType, pkg, e.className?.toString(), keyboards, packageName)?.let { p ->
             engine.send { Event.Foreground(p, it) }
         }
         if (pkg in GuardPatterns.settingsPackages || pkg in GuardPatterns.installerPackages || pkg in GuardPatterns.storePackages) {
