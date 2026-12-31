@@ -477,6 +477,33 @@ class Scenarios : FunSpec({
         today().usedMs shouldBe 0L
         open(YOUTUBE); expectBlocked(YOUTUBE, BlockReason.Lockdown)
     }
+
+    story("28. An emergency: everything opens for a day, and it costs an override to get back") {
+        rules(Rules(
+            dailyTotalMin = 60, apps = mapOf(YOUTUBE to AppRules(Group.Controlled, dailyLimitMin = 30, breatherSec = 10)),
+            lockdown = Lockdown(enabled = true),
+        ))
+        at("Mon 15:00"); open(YOUTUBE); breatherDone(YOUTUBE); open(YOUTUBE); use(30); expectBlocked(YOUTUBE, BlockReason.AppLimit)
+        startEmergency(open = YOUTUBE)
+        effects shouldContain Effect.Launch(YOUTUBE)
+        open(YOUTUBE); expectOpen(YOUTUBE); use(60); expectOpen(YOUTUBE)
+        page(Page.ControlMeSettings); effects.filterIsInstance<Effect.Guard>().size shouldBe 1
+        at("Mon 23:00"); open(REDDIT); expectOpen(REDDIT); home()
+        today().run {
+            usedMs shouldBe 30 * Time.MINUTE
+            apps.first { it.pkg == YOUTUBE }.emergencyMs shouldBe 60 * Time.MINUTE
+            emergencyReady shouldBe false
+        }
+
+        // You can't start another one until you earn it back.
+        at("Tue 15:31"); startEmergency()
+        today().emergencyUntil shouldBe null
+        earn(OverrideTarget.EmergencyRefill, 1)
+        today().emergencyReady shouldBe true
+        today().overridesLeft shouldBe 2
+        startEmergency(); Copy.emergencyUntil(today().emergencyUntil!!, now, zone) shouldBe "Emergency until 3:31 PM on Wednesday"
+        endEmergency(); today().emergencyUntil shouldBe null
+    }
 })
 
 

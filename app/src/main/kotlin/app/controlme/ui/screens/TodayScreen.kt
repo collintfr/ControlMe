@@ -45,6 +45,8 @@ fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit, startByGroup
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item { ScreenTitle(Copy.TODAY, Copy.date(today)) }
+        t.emergencyUntil?.let { ends -> item { EmergencyOnCard(Copy.emergencyUntil(ends, now, zone)) { engine.send { Event.EmergencyEnded(it) } } } }
+        if (!t.emergencyReady) item { EmergencyUsedCard(Core.canOverride(state, engine.env, now, Bank.Apps), t.overridesLeft) }
         if (state.newApps.isNotEmpty()) item {
             NewAppsCard(state.newApps, onSort = { go(Route.SortNewApps) }) { engine.send { Event.NewAppsSorted(state.newApps.toSet(), it) } }
         }
@@ -68,6 +70,11 @@ fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit, startByGroup
                 CardBox(Modifier.padding(vertical = 6.dp), onClick = { go(Route.Lockdown) }) {
                     SettingRow(Copy.lockdownStarts(next.startsAt, zone), Copy.lockdownUntil(next.endsAt, zone))
                 }
+            }
+        }
+        if (t.emergencyReady && t.emergencyUntil == null) item {
+            LinkCard(Copy.EMERGENCY_BUTTON, Copy.emergencySub(state.rules.emergencyHours), Modifier.padding(vertical = 6.dp)) {
+                CoverActivity.show(context, Cover.Emergency())
             }
         }
         item {
@@ -99,6 +106,23 @@ fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit, startByGroup
             }
             Gap(24.dp)
         }
+    }
+}
+
+/** Shows while an emergency runs. */
+@Composable
+private fun EmergencyOnCard(title: String, onEnd: () -> Unit) = CardBox(Modifier.padding(vertical = 8.dp), color = Palette.WarnBg) {
+    SettingRow(title, Copy.EMERGENCY_ON_BODY) { TextButton(onEnd) { Text(Copy.EMERGENCY_END, color = Palette.Warn) } }
+}
+
+/** Stays at the top of Today until you get your emergency back. */
+@Composable
+private fun EmergencyUsedCard(canEarn: Boolean, left: Int?) {
+    val context = LocalContext.current
+    PaddedCard(Modifier.padding(vertical = 8.dp), color = Palette.WarnBg) {
+        Text(Copy.EMERGENCY_USED, color = Palette.Warn, style = MaterialTheme.typography.titleMedium)
+        Hint(Copy.emergencyUsedBody(canEarn, left), Modifier.padding(vertical = 6.dp))
+        if (canEarn) Button({ CoverActivity.show(context, Cover.Earn(OverrideTarget.EmergencyRefill, Copy.EMERGENCY_WHAT)) }) { Text(Copy.EMERGENCY_GET_BACK) }
     }
 }
 
@@ -157,7 +181,7 @@ private fun AppUseRow(a: AppUse, go: (Route) -> Unit) {
         add(Copy.usedOfLimit(a.usedMs, a.limitMin))
         a.maxOpens?.let { add(Copy.openedOf(a.opens, it)) }
         if (!a.counts) add(Copy.kindName(Group.NotCounted)) else if (a.limitMin == null && a.maxOpens == null) add(Copy.NO_LIMIT)
-    }.joinToString(" · ")
+    }.plus(listOfNotNull(a.emergencyMs.takeIf { it >= Time.MINUTE }?.let(Copy::inEmergency))).joinToString(" · ")
     UseRow(label, sub, a.limitMin, a.usedMs, onClick = { go(Route.AppRules(a.pkg)) }) { AppIcon(a.pkg, 34.dp) }
 }
 

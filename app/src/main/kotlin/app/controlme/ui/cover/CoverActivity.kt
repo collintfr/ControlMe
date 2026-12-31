@@ -53,7 +53,7 @@ class CoverActivity : ComponentActivity() {
 
     /** Close: go to the home screen, so the blocked app stays out of view. */
     private fun leave(r: Cover) {
-        if (r !is Cover.Earn) {
+        if (r !is Cover.Earn && r !is Cover.Emergency) {
             startNewTask(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
         }
         finish()

@@ -127,6 +127,7 @@ object Gens {
             feeds = Arb.map(feed, feedRules, 0, 3).bind(),
             allFeeds = feedRules.orNull(0.6).bind() ?: FeedRules(),
             feedTimer = Arb.boolean().bind(),
+            emergencyHours = Arb.int(1..48).bind(),
         )
     }
 
@@ -144,6 +145,7 @@ object Gens {
         Arb.boolean().map { Edit.SetGuard(it) },
         Arb.bind(feed.orNull(0.3), feedRules) { f, r -> Edit.SetFeed(f, r) },
         Arb.boolean().map { Edit.SetFeedTimer(it) },
+        Arb.int(-5..60).map { Edit.SetEmergencyHours(it) },
         Arb.constant(Edit.ResetAll),
     )
 
@@ -157,6 +159,7 @@ object Gens {
         Arb.constant(OverrideTarget.Settings),
         feed.map { OverrideTarget.FeedPart(it) },
         Arb.long(1L..5L).map { OverrideTarget.Pending(it) },
+        Arb.constant(OverrideTarget.EmergencyRefill),
     )
 
     /** An event without a time; the stream generator adds increasing times. */
@@ -175,6 +178,8 @@ object Gens {
         Arb.constant { t: Long -> Event.ServiceStarted(t) },
         Arb.bind(feed.orNull(0.2), Arb.boolean(), Arb.boolean()) { f, st, m -> { t: Long -> Event.FeedSeen(f, t, st, m) } },
         Arb.constant { t: Long -> Event.SetupFinished(t) },
+        pkg.orNull().map { p -> { t: Long -> Event.EmergencyStarted(t, p) } },
+        Arb.constant { t: Long -> Event.EmergencyEnded(t) },
         Arb.choice(Arb.constant(Page.ControlMeSettings), pkg.map { Page.StoreListing(it) }).map { pg -> { t: Long -> Event.GuardedPage(pg, t) } },
     )
 

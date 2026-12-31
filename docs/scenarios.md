@@ -83,3 +83,6 @@ Your daily total is 1 hour, and your planner is essential. You use the planner f
 
 ## 27. A home screen you installed
 You use a home screen app from the Play Store, and Tailscale. ControlMe sees what they do, and treats them as system apps. They always work and never count, even during lockdown. Firefox and YouTube still follow your rules, even if they came with your phone.
+
+## 28. An emergency
+At 3:30 PM on Monday, YouTube's limit runs out. You need it, so you start an emergency from the block screen. YouTube opens again, and every other limit is off for 24 hours. At 11:00 PM Reddit opens, even though sleep lockdown is on. ControlMe still guards its own Settings page. Your 60 minutes on YouTube are recorded, but they don't count. On Tuesday the emergency is over. You can't start another one until you spend an app override to get it back.

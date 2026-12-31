@@ -12,12 +12,16 @@ object Usage {
         return add(usage + (day to today + (pkg to (today[pkg] ?: 0L) + end - from)), pkg, end, to, zone)
     }
 
-    /** Counts time in the app on screen up to [at]. Skips a gap so long that ControlMe wasn't watching. */
+    /** Counts time in the app on screen up to [at]. Emergency time goes in its own record. Skips a gap so long that ControlMe wasn't watching. */
     fun countSession(state: State, at: Long, zone: ZoneId): State {
         val cur = state.session?.takeIf { at > it.countedUntil } ?: return state
         val counted = state.copy(session = cur.copy(countedUntil = at))
         if (at - cur.countedUntil > Core.MAX_GAP_MS) return counted
-        return counted.copy(usage = add(state.usage, cur.pkg, cur.countedUntil, at, zone))
+        val split = Emergency.split(state, cur.countedUntil, at)
+        return counted.copy(
+            emergencyUsage = add(state.emergencyUsage, cur.pkg, cur.countedUntil, split, zone),
+            usage = add(state.usage, cur.pkg, split, at, zone),
+        )
     }
 
     fun addOpen(state: State, day: Int, pkg: String): Map<Int, Map<String, Int>> =

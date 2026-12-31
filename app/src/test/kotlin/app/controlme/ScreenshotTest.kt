@@ -250,6 +250,16 @@ class ScreenshotTest {
         ctx.installFake("com.example.shell", "Android Shell", system = true, handles = Intent("com.example.NOTHING"))
         shot("12b-system-apps") { SystemAppsScreen {} }
     }
+    @Test fun emergencyAsk() = shot("18-emergency-ask") { CoverScreen(Cover.Emergency(), {}, {}) }
+    @Test fun emergencyRefill() = shot("18b-emergency-refill") {
+        CoverScreen(Cover.Earn(OverrideTarget.EmergencyRefill, Copy.EMERGENCY_WHAT), {}, {})
+    }
+    private fun useEmergency(on: Boolean) = ctx.engine.run {
+        val s = Core.step(env, state.value, Event.EmergencyStarted(time())).state
+        replaceState(if (on) s else Core.step(env, s, Event.EmergencyEnded(time())).state)
+    }
+    @Test fun emergencyOn() { useToday(); useEmergency(on = true); shot("19-emergency-on") { TodayScreen(ready, {}) } }
+    @Test fun emergencyUsed() { useToday(); useEmergency(on = false); shot("19b-emergency-used") { TodayScreen(ready, {}) } }
     @Test fun guard() = shot("13-guard") { CoverScreen(Effect.Guard(2, true), {}, {}) }
     @Test fun banned() = shot("14-banned") {
         CoverScreen(Effect.Block("com.zhiliaoapp.musically", BlockReason.Banned, null, 2, false), {}, {})

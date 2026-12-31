@@ -1,7 +1,7 @@
 package app.controlme.core
 
-/** What the Today screen and the widgets show. */
-data class AppUse(val pkg: String, val usedMs: Long, val limitMin: Int?, val counts: Boolean, val group: Group, val opens: Int, val maxOpens: Int?) {
+/** What the Today screen and the widgets show. [emergencyMs] is time in an emergency, which isn't in [usedMs]. */
+data class AppUse(val pkg: String, val usedMs: Long, val limitMin: Int?, val counts: Boolean, val group: Group, val opens: Int, val maxOpens: Int?, val emergencyMs: Long = 0L) {
     /** False for apps you set to Not counted. */
     val tracked: Boolean get() = group.tracked
 }
@@ -31,6 +31,10 @@ data class Today(
     val ruleOverridesLeft: Int?,
     val gapTodayMs: Long,
     val pending: List<PendingChange>,
+    /** When the emergency running now ends. */
+    val emergencyUntil: Long? = null,
+    /** False once you've used your emergency. Today warns you until you get it back. */
+    val emergencyReady: Boolean = true,
 ) {
     /** Apps to list by default. Leaves out apps you set to Not counted. */
     val trackedApps: List<AppUse> get() = apps.filter { it.tracked }
@@ -43,10 +47,11 @@ object Summary {
         val day = Time.day(at, env.zone)
         // Count the open session up to now, so the numbers are fresh.
         val s = Usage.countSession(state, at, env.zone)
-        val apps = s.usage[day].orEmpty().map { (pkg, ms) ->
+        val used = s.usage[day].orEmpty()
+        val apps = (used.keys + s.emergencyUsage[day].orEmpty().keys).map { pkg ->
             val r = s.rules.effective(pkg)
-            AppUse(pkg, ms, Limits.appMin(s, day, pkg), Usage.counts(s.rules, env, pkg), r.group, Usage.opens(s, day, pkg),
-                if (r.group == Group.Controlled) r.maxOpensPerDay else null)
+            AppUse(pkg, used[pkg] ?: 0L, Limits.appMin(s, day, pkg), Usage.counts(s.rules, env, pkg), r.group, Usage.opens(s, day, pkg),
+                if (r.group == Group.Controlled) r.maxOpensPerDay else null, Emergency.appMs(s, day, pkg))
         }.filter { it.pkg != env.self && it.pkg !in env.alwaysAllowed }.sortedByDescending { it.usedMs }
         val dayStart = Time.startOfDay(day, env.zone)
         val gap = s.gaps.sumOf { g -> maxOf(0L, g.to - maxOf(g.from, dayStart)) }
@@ -55,12 +60,14 @@ object Summary {
             limitMin = Limits.totalMin(s, day),
             apps = apps,
             nextStep = s.rules.totalPlan?.let { StepDown.nextStep(it, day, s.plans[Limits.TOTAL_KEY]) },
-            lockdownNow = Lockdowns.current(s.rules.lockdown, at, env.zone)?.takeUnless { Gate.hasGrant(s, GrantTarget.Lockdown, at) },
+            lockdownNow = Lockdowns.current(s.rules.lockdown, at, env.zone)?.takeUnless { Gate.hasGrant(s, GrantTarget.Lockdown, at) || Emergency.isOn(s, at) },
             lockdownNext = Lockdowns.next(s.rules.lockdown, at, env.zone),
             overridesLeft = Core.overridesLeft(s, env, at, Bank.Apps),
             ruleOverridesLeft = Core.overridesLeft(s, env, at, Bank.Rules),
             gapTodayMs = gap,
             pending = s.pending.sortedBy { it.effectiveAt },
+            emergencyUntil = Emergency.endsAt(s, at),
+            emergencyReady = s.emergencyReady,
         )
     }
 

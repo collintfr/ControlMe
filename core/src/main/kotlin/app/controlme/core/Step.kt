@@ -37,6 +37,10 @@ sealed interface Event {
     /** A feed is on screen, or [feed] is null because it's gone. Sent again now and then while it stays. */
     data class FeedSeen(val feed: Feed?, override val at: Long, val story: Boolean = false, val message: Boolean = false) : Event
 
+    /** You started an emergency. [open] is the blocked app to go back to, if you started it from a block. */
+    data class EmergencyStarted(override val at: Long, val open: String? = null) : Event
+    data class EmergencyEnded(override val at: Long) : Event
+
     /** You finished the setup walkthrough. From now on, looser changes wait (after the grace period). */
     data class SetupFinished(override val at: Long) : Event
 }
@@ -51,15 +55,20 @@ sealed interface Page {
 sealed interface OverrideTarget {
     /** Which weekly bank an override for this comes from. */
     val bank: Bank get() = when (this) {
-        is App, Lockdown, is FeedPart -> Bank.Apps
+        is App, Lockdown, is FeedPart, EmergencyRefill -> Bank.Apps
         Settings, is Pending -> Bank.Rules
     }
+
+    /** False if it's done once and for all, so there's no time to choose. */
+    val timed: Boolean get() = this !is Pending && this != EmergencyRefill
 
     @Serializable data class App(val pkg: String) : OverrideTarget
     @Serializable data object Lockdown : OverrideTarget
     @Serializable data object Settings : OverrideTarget
     @Serializable data class FeedPart(val feed: Feed) : OverrideTarget
     @Serializable data class Pending(val id: Long) : OverrideTarget
+    /** Gets your emergency back after you've used it. */
+    @Serializable data object EmergencyRefill : OverrideTarget
 }
 
 /** What the cover screen can show. */
@@ -67,6 +76,8 @@ sealed interface OverrideTarget {
 sealed interface Cover {
     /** Start a challenge straight away, for example to end lockdown early or start a waiting change now. */
     @Serializable data class Earn(val target: OverrideTarget, val what: String) : Cover
+    /** Ask if you're sure about starting an emergency. [open] is the blocked app to go back to. */
+    @Serializable data class Emergency(val open: String? = null) : Cover
 }
 
 /** Something the shell must do. */
@@ -144,7 +155,7 @@ object Core {
     /** Whether ControlMe has seen [pkg] before: it was installed or used, or you set rules for it. */
     private fun known(s: State, pkg: String): Boolean =
         pkg in s.installs || pkg in s.rules.apps || pkg in s.rules.appPlans || s.rules.groupOf(pkg) != null ||
-            s.usage.values.any { pkg in it } || s.opens.values.any { pkg in it }
+            s.usage.values.any { pkg in it } || s.emergencyUsage.values.any { pkg in it } || s.opens.values.any { pkg in it }
 
     /** Overrides left this week in [bank]. Null means there's no limit. */
     fun overridesLeft(state: State, env: Env, at: Long, bank: Bank): Int? {
@@ -198,7 +209,7 @@ object Core {
         // Waiting rule changes whose time has come.
         val (due, waiting) = s.pending.partition { it.effectiveAt <= at }
         s = due.sortedBy { it.effectiveAt }.fold(s) { acc, p -> applyNow(acc, p.edit) }.copy(pending = waiting)
-        s = Feeds.count(env, Usage.countSession(s, at, env.zone), at)
+        s = Emergency.expire(Feeds.count(env, Usage.countSession(s, at, env.zone), at), at)
         s = Limits.settlePlans(dropOld(s, today, at), env, today)
         // Remember today's limit, so trends can show what it was.
         val limit = Limits.totalMin(s, today)
@@ -210,6 +221,7 @@ object Core {
         return s.copy(
             usage = s.usage.recent(),
             opens = s.opens.recent(),
+            emergencyUsage = s.emergencyUsage.recent(),
             feedUse = s.feedUse.recent(),
             totalLimits = s.totalLimits.recent(),
             grants = s.grants.filter { it.until > at },
@@ -218,13 +230,14 @@ object Core {
     }
 
     private fun applyNow(s: State, edit: Edit): State {
-        // A reset keeps what you've used, so it can't hand you fresh time or overrides.
+        // A reset keeps what you've used, so it can't hand you fresh time, overrides, or a new emergency.
         if (edit is Edit.ResetAll) return State(
             usage = s.usage, opens = s.opens, totalLimits = s.totalLimits, session = s.session,
             overrideWeek = s.overrideWeek, overridesUsed = s.overridesUsed, nextId = s.nextId,
             ruleOverridesUsed = s.ruleOverridesUsed, hadBankReset = s.hadBankReset, installs = s.installs,
             lastApp = s.lastApp, lastSeen = s.lastSeen, gaps = s.gaps,
             feedUse = s.feedUse, feedIntervals = s.feedIntervals, feedSession = s.feedSession,
+            emergencyUntil = s.emergencyUntil, emergencyReady = s.emergencyReady, emergencyUsage = s.emergencyUsage,
         )
         val rules = Strictness.apply(s.rules, edit)
         val plans = when (edit) {
@@ -261,7 +274,7 @@ object Core {
                 e.pkg != env.self && e.pkg !in env.alwaysAllowed && e.pkg !in s.newApps && !banned
             val seen = if (known(s, e.pkg)) s else s.copy(installs = s.installs + (e.pkg to e.at))
             when {
-                banned -> Decision(s, listOf(Effect.AskUninstall(e.pkg)))
+                banned -> Decision(s, if (Emergency.isOn(s, e.at)) emptyList() else listOf(Effect.AskUninstall(e.pkg)))
                 toSort -> Decision(seen.copy(newApps = s.newApps + e.pkg), listOf(Effect.NewApp(e.pkg, s.newApps.size + 1)))
                 else -> Decision(seen)
             }
@@ -280,6 +293,10 @@ object Core {
         is Event.CancelPending -> Decision(s.copy(pending = s.pending.filterNot { it.id == e.id }), listOf(Effect.RefreshWidget))
         is Event.ServiceStarted -> Decision(s)
         is Event.FeedSeen -> feedSeen(env, s, e)
+        is Event.EmergencyStarted -> if (!Emergency.canStart(s, e.at)) Decision(s) else {
+            Decision(Emergency.start(s, e.at), listOfNotNull(Effect.ClearLockdownNotice, e.open?.let(Effect::Launch), Effect.RefreshWidget))
+        }
+        is Event.EmergencyEnded -> Decision(Emergency.end(s, e.at), listOf(Effect.RefreshWidget))
         is Event.SetupFinished -> Decision(if (s.setupDoneAt == null) s.copy(setupDoneAt = e.at) else s, listOf(Effect.RefreshWidget))
     }
 
@@ -287,7 +304,7 @@ object Core {
         Page.ControlMeSettings -> Effect.Guard(overridesLeft(s, env, at, Bank.Rules), canOverride(s, env, at, Bank.Rules))
             .takeIf { s.rules.guardSettings && !Gate.hasGrant(s, GrantTarget.Settings, at) }
         is Page.StoreListing -> blockEffect(env, s, page.pkg, BlockReason.Banned, at)
-            .takeIf { s.rules.effective(page.pkg).group == Group.Banned }
+            .takeIf { s.rules.effective(page.pkg).group == Group.Banned && !Emergency.isOn(s, at) }
     }
 
     private fun feedSeen(env: Env, s: State, e: Event.FeedSeen): Decision {
@@ -327,7 +344,7 @@ object Core {
                 Decision(
                     left.copy(
                         session = if (tracked) Session(pkg, at, at) else null,
-                        opens = if (newOpen && tracked) Usage.addOpen(s, day, pkg) else s.opens,
+                        opens = if (newOpen && tracked && !Emergency.isOn(s, at)) Usage.addOpen(s, day, pkg) else s.opens,
                         breatherPass = if (newOpen) s.breatherPass - pkg else s.breatherPass,
                     ),
                     listOf(Effect.RefreshWidget),
@@ -350,6 +367,8 @@ object Core {
     }
 
     private fun tick(env: Env, s0: State, at: Long): Decision {
+        // Nothing blocks or reminds you in an emergency.
+        if (Emergency.isOn(s0, at)) return Decision(s0, listOf(Effect.RefreshWidget))
         var s = s0
         val fx = mutableListOf<Effect>()
         val lock = s.rules.lockdown
@@ -391,6 +410,8 @@ object Core {
 
     private fun override(env: Env, s0: State, e: Event.OverrideEarned): Decision {
         val bank = e.target.bank
+        // You already have your emergency, so don't use up an override.
+        if (e.target == OverrideTarget.EmergencyRefill && s0.emergencyReady) return Decision(s0)
         if (overridesLeft(s0, env, e.at, bank) == 0) return Decision(s0, listOf(Effect.NoOverridesLeft(bank)))
         val s = when (bank) {
             Bank.Apps -> s0.copy(overridesUsed = s0.overridesUsed + 1)
@@ -406,6 +427,7 @@ object Core {
                 grant(GrantTarget.Lockdown, Effect.RefreshWidget, end = minOf(until, lockdownEnd))
             }
             OverrideTarget.Settings -> grant(GrantTarget.Settings)
+            OverrideTarget.EmergencyRefill -> Decision(s.copy(emergencyReady = true), listOf(Effect.RefreshWidget))
             is OverrideTarget.FeedPart -> grant(GrantTarget.FeedPart(t.feed))
             is OverrideTarget.Pending -> {
                 val p = s.pending.firstOrNull { it.id == t.id } ?: return Decision(s0)

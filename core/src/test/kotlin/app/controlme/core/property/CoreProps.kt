@@ -127,12 +127,13 @@ class CoreProps : FunSpec({
         }
     }
 
-    test("an old lockdown notice is cleared exactly when lockdown times change or setup ends") {
+    test("an old lockdown notice is cleared exactly when lockdown times change, setup ends, or an emergency starts") {
         checkAll(cfg, Gens.rules, Arb.boolean(), Gens.events) { r, done, evs ->
             var s = State(rules = r, setupDoneAt = if (done) 0L else null)
             for (e in evs) {
                 val d = Core.step(Gens.env, s, e)
-                val should = s.rules.lockdown != d.state.rules.lockdown || (s.setupDoneAt == null && d.state.setupDoneAt != null)
+                val should = s.rules.lockdown != d.state.rules.lockdown || (s.setupDoneAt == null && d.state.setupDoneAt != null) ||
+                    (e is Event.EmergencyStarted && Emergency.canStart(s, e.at))
                 (Effect.ClearLockdownNotice in d.effects) shouldBe should
                 if (should) d.effects.first() shouldBe Effect.ClearLockdownNotice
                 s = d.state
@@ -141,7 +142,7 @@ class CoreProps : FunSpec({
     }
 })
 
-private fun Event.shift(by: Long): Event = when (this) {
+internal fun Event.shift(by: Long): Event = when (this) {
     is Event.Foreground -> copy(at = at + by)
     is Event.Tick -> copy(at = at + by)
     is Event.ScreenOff -> copy(at = at + by)
@@ -156,4 +157,6 @@ private fun Event.shift(by: Long): Event = when (this) {
     is Event.PackageRemoved -> copy(at = at + by)
     is Event.NewAppsSorted -> copy(at = at + by)
     is Event.FeedSeen -> copy(at = at + by)
+    is Event.EmergencyStarted -> copy(at = at + by)
+    is Event.EmergencyEnded -> copy(at = at + by)
 }

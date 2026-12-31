@@ -67,6 +67,8 @@ class Story(val zone: ZoneId = ZoneId.of("America/Chicago")) {
     fun page(p: Page) { effects = send(Event.GuardedPage(p, now)) }
     fun breatherDone(pkg: String) { effects = send(Event.BreatherDone(pkg, now)) }
     fun earn(target: OverrideTarget, minutes: Int) { effects = send(Event.OverrideEarned(target, minutes, now)) }
+    fun startEmergency(open: String? = null) { effects = send(Event.EmergencyStarted(now, open)) }
+    fun endEmergency() { effects = send(Event.EmergencyEnded(now)) }
     fun edit(e: Edit) { effects = send(Event.EditRules(e, now)) }
 
     /** Keeps the screen on for [minutes], with a tick every 30 seconds like the real service. */

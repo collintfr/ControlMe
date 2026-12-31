@@ -158,6 +158,8 @@ data class Rules(
     val allFeeds: FeedRules = FeedRules(),
     /** Shows a floating timer while you watch a feed. */
     val feedTimer: Boolean = false,
+    /** How long an emergency turns everything off. See [Emergency]. */
+    val emergencyHours: Int = 24,
 ) {
     /** The app's own rules. */
     fun app(pkg: String): AppRules = apps[pkg] ?: AppRules()
@@ -261,6 +263,9 @@ sealed interface Edit {
 
     @Serializable @SerialName("feedTimer")
     data class SetFeedTimer(val on: Boolean) : Edit { override val key get() = "feedTimer" }
+
+    @Serializable @SerialName("emergencyHours")
+    data class SetEmergencyHours(val hours: Int) : Edit { override val key get() = "emergencyHours" }
 }
 
 @Serializable
@@ -361,6 +366,12 @@ data class State(
     /** Feed, or "all" -> the interval running now. */
     val feedIntervals: Map<String, IntervalUse> = emptyMap(),
     val feedSession: FeedSession? = null,
+    /** When the emergency running now ends. */
+    val emergencyUntil: Long? = null,
+    /** False once you've used your emergency, until you spend an override to get it back. */
+    val emergencyReady: Boolean = true,
+    /** epoch day -> package -> milliseconds used during an emergency. This time isn't in [usage]. */
+    val emergencyUsage: Map<Int, Map<String, Long>> = emptyMap(),
 )
 
 /** Facts about the phone that the shell supplies. Not saved. */

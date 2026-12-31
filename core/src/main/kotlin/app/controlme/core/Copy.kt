@@ -152,7 +152,7 @@ object Copy {
             weeks -> "Week of ${shortDate(p.day)}: " + (used?.let { "$it a day" } ?: "no full days yet")
             p.day == today -> "Today so far: ${used ?: "0m"}"
             else -> "${date(p.day)}: ${used ?: "no record"}"
-        }
+        } + if (p.emergencyMs >= Time.MINUTE) ", and ${inEmergency(p.emergencyMs)}" else ""
     }
     fun trendLimit(min: Int) = "Limit: ${aDay(min)}"
     fun trendTick(day: Int, weeks: Boolean): String =
@@ -253,10 +253,37 @@ object Copy {
     // Lockdown
     const val LOCKDOWN_ON = "Sleep lockdown is on"
     fun lockdownEnds(endsAt: Long, now: Long, zone: ZoneId) = "Ends at ${clock(endsAt, zone)} · ${duration(endsAt - now)} left"
-    const val EMERGENCY = "Emergency calls always work."
+    const val CALLS_ALWAYS_WORK = "Emergency calls always work."
     const val END_EARLY = "End lockdown early"
     fun lockdownSoon(at: Long, zone: ZoneId) = "Sleep lockdown starts at ${clock(at, zone)}. Start winding down."
     fun lockdownStarted(endsAt: Long, zone: ZoneId) = "Sleep lockdown is on until ${clock(endsAt, zone)}. Only essential apps open."
+
+    // Emergency
+    const val EMERGENCY_BUTTON = "Emergency"
+    fun hours(n: Int) = if (n == 1) "1 hour" else "$n hours"
+    fun emergencySub(hours: Int) = "Turns off every limit for ${hours(hours)}. You can use it once."
+    fun emergencyAskTitle(hours: Int) = "Turn everything off for ${hours(hours)}?"
+    val EMERGENCY_POINTS = listOf(
+        "Every app, website, and feed opens. There's no lockdown and there are no reminders.",
+        "ControlMe records your time, but it doesn't count toward any limit.",
+        "You can use this once. To get it back, you must spend 1 app override.",
+        "ControlMe still guards its own Settings page, and looser rules still wait.",
+    )
+    const val EMERGENCY_START = "Start the emergency"
+    fun emergencyUntil(at: Long, now: Long, zone: ZoneId) =
+        "Emergency until ${clock(at, zone)}" + if (Time.day(at, zone) == Time.day(now, zone)) "" else " on ${weekday.format(Time.zoned(at, zone))}"
+    const val EMERGENCY_ON_BODY = "Every limit is off. Your time is recorded, but it doesn't count."
+    const val EMERGENCY_END = "End now"
+    const val EMERGENCY_USED = "You've used your emergency"
+    fun emergencyUsedBody(canEarn: Boolean, left: Int?) = when {
+        canEarn -> "Spend 1 app override to get it back, so it's ready when you need it."
+        left == 0 -> "You need 1 app override to get it back, and you have none left. They come back on Monday."
+        else -> "You need 1 app override to get it back. Turn on a way to earn one in Settings."
+    }
+    const val EMERGENCY_GET_BACK = "Get your emergency back"
+    const val EMERGENCY_WHAT = "your emergency back"
+    const val EMERGENCY_LENGTH = "Emergency length"
+    fun inEmergency(ms: Long) = "${duration(ms)} in an emergency"
 
     // Break reminders
     fun breakReminder(app: String, min: Int) = "You've been on $app for ${minutes(min)}. Time for a break?"
@@ -289,6 +316,7 @@ object Copy {
         is Edit.ResetAll -> "Reset ControlMe and start setup again"
         is Edit.SetFeed -> "${feedName(e.feed)}: " + feedSummary(e.rules, e.feed)
         is Edit.SetFeedTimer -> if (e.on) "Show the feed timer" else "Hide the feed timer"
+        is Edit.SetEmergencyHours -> "Emergency length: ${hours(e.hours)}"
         is Edit.SetGuard -> if (e.on) "Guard ControlMe in Settings" else "Stop guarding ControlMe in Settings"
     }
 

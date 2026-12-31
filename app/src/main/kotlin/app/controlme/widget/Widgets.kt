@@ -70,7 +70,10 @@ object Widgets {
 internal class WidgetData(context: Context) {
     val zone: ZoneId = context.engine.env.zone
     val today: Today = with(context.engine) { Summary.today(env, state.value, time()) }
-    val apps: List<Pair<String, AppUse>> = today.trackedApps.take(MAX_APPS).map { context.catalog.label(it.pkg) to it }
+    val apps: List<Pair<String, AppUse>> = today.trackedApps.filter { it.usedMs > 0 }.take(MAX_APPS).map { context.catalog.label(it.pkg) to it }
+
+    /** Set while an emergency runs. */
+    val emergency: String? = today.emergencyUntil?.let { Copy.emergencyUntil(it, context.engine.time(), zone) }
 
     /** The time you have left, or the time you used if you have no limit. */
     val time: String = Copy.duration(today.leftMs ?: today.usedMs)
@@ -127,7 +130,14 @@ class SmallWidget : TodayWidget() {
             contentAlignment = Alignment.Center,
         ) {
             val lock = d.today.lockdownNow
-            if (lock != null) {
+            val emergency = d.today.emergencyUntil
+            if (emergency != null) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("!", style = text(Palette.Warn, if (big) 34 else 20, true))
+                    if (big) Text(Copy.EMERGENCY_BUTTON, style = text(Palette.Text, 15, true))
+                    Text(if (big) Copy.endsAt(emergency, d.zone) else Copy.clock(emergency, d.zone), style = text(Palette.Muted, if (big) 12 else 10), maxLines = 1)
+                }
+            } else if (lock != null) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("☾", style = text(Palette.Accent, if (big) 34 else 20))
                     if (big) Text(Copy.LOCKDOWN, style = text(Palette.Text, 15, true))
@@ -186,6 +196,7 @@ class MediumWidget : TodayWidget() {
         LazyColumn(modifier) {
             val lock = d.today.lockdownNow
             val next = d.today.lockdownNext
+            d.emergency?.let { item { Note(it, Palette.Warn) } }
             if (lock != null) item { Note(Copy.widgetLockdownUntil(lock.endsAt, d.zone), Palette.Accent) }
             if (d.apps.isEmpty()) item { Note(Copy.NO_APP_TIME_YET_TODAY, Palette.Muted) }
             items(d.apps) { (label, use) -> AppLine(label, use) }

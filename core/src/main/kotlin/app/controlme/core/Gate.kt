@@ -17,11 +17,12 @@ object Gate {
 
     /**
      * Rules apply in this order: banned, lockdown, allowed times, opens per day,
-     * override every open, app limit, daily total, breather.
+     * override every open, app limit, daily total, breather. None apply in an emergency.
      * [newOpen] is true when you switch to the app, false while you keep using it.
      */
     fun check(env: Env, state: State, pkg: String, at: Long, newOpen: Boolean): Verdict {
         if (pkg == env.self || pkg in env.alwaysAllowed) return Verdict.Allow
+        if (Emergency.isOn(state, at)) return Verdict.Allow
         val r = state.rules.effective(pkg)
         if (r.group == Group.Essential) return Verdict.Allow
         if (r.group == Group.Banned) return Verdict.Block(BlockReason.Banned)
