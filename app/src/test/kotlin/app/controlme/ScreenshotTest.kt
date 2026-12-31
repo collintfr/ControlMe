@@ -204,6 +204,43 @@ class ScreenshotTest {
     @Test fun widgetEmergency() = widget("49e-widget-emergency", 165, 185, medium = true) { useEmergency(on = true) }
     @Test fun widgetTinyEmergency() = widget("49f-widget-emergency-small", 70, 70, medium = false) { useEmergency(on = true) }
 
+    /** Website rules, with some time today. */
+    private fun withSites() {
+        useToday()
+        ctx.installFake("com.android.chrome", "Chrome", handles = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com/")).addCategory(Intent.CATEGORY_BROWSABLE))
+        ctx.installFake("com.example.odd", "Odd Browser", handles = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com/")).addCategory(Intent.CATEGORY_BROWSABLE))
+        val s = ctx.engine.state.value
+        val now = ctx.engine.time()
+        val social = s.rules.groups.getValue("social")
+        ctx.engine.replaceState(s.copy(
+            rules = s.rules.copy(
+                apps = s.rules.apps + mapOf(
+                    "site:news.example.org" to AppRules(Group.Controlled, dailyLimitMin = 20, breatherSec = 15),
+                    SiteCategory.Adult.key to AppRules(Group.Banned),
+                    SiteCategory.Social.key to AppRules(Group.Controlled, dailyLimitMin = 30),
+                ),
+                groups = s.rules.groups + ("social" to social.copy(apps = social.apps + "site:reddit.com")),
+                siteExceptions = mapOf(SiteCategory.Social to setOf("linkedin.com")),
+            ),
+            siteUse = mapOf(Time.day(now, ctx.engine.env.zone) to mapOf("com.android.chrome|site:reddit.com|sites:social" to 8 * Time.MINUTE,
+                "com.android.chrome|site:news.example.org" to 4 * Time.MINUTE)),
+            browsers = mapOf("com.android.chrome" to BrowserCheck(lastReadAt = now), "com.example.odd" to BrowserCheck(lastFailedAt = now)),
+        ))
+    }
+    @Test fun websites() { withSites(); shot("60-websites") { Tall { WebsitesScreen {} } } }
+    @Test fun website() { withSites(); shot("61-website") { Tall { WebsiteScreen("site:reddit.com", {}, {}) } } }
+    @Test fun websiteOwnRules() { withSites(); shot("61b-website-own") { Tall { WebsiteScreen("site:news.example.org", {}, {}) } } }
+    @Test fun websiteCategory() { withSites(); shot("62-website-category") { Tall { WebsiteScreen(SiteCategory.Social.key, {}, {}) } } }
+    @Test fun websiteGroup() { withSites(); shot("63-group-with-website") { Tall { GroupScreen("social", {}, avg) } } }
+    @Test fun todayWebsites() { withSites(); shot("64-today-websites") { Tall { TodayScreen(ready, {}) } } }
+    private fun siteCover(name: String, c: Cover) { withSites(); shot(name) {
+        Box(Modifier.padding(top = 80.dp)) { app.controlme.ui.cover.ShieldScreen(c, hasBar = true) {} }
+    } }
+    @Test fun websiteLimit() = siteCover("65-website-limit",
+        Effect.Block("site:instagram.com", BlockReason.AppLimit, ctx.engine.time() + 3 * Time.HOUR, 2, true, rule = SiteCategory.Social.key))
+    @Test fun websiteBlocked() = siteCover("66-website-blocked",
+        Effect.Block("site:adult.example", BlockReason.Banned, null, 2, false, rule = SiteCategory.Adult.key))
+
     private fun history() {
         val s = ctx.engine.state.value
         val day = Time.day(ctx.engine.time(), ctx.engine.env.zone)
@@ -221,7 +258,7 @@ class ScreenshotTest {
     @Test fun trendsEmpty() { useToday(); shot("36-trends-empty") { TrendsScreen(null, {}, {}) } }
 
     @Test fun bottomMenu() = shot("32-bottom-menu") {
-        androidx.compose.foundation.layout.Column { repeat(4) { app.controlme.ui.BottomMenu(it) {} } }
+        androidx.compose.foundation.layout.Column { repeat(5) { app.controlme.ui.BottomMenu(it) {} } }
     }
     private fun todayShot(name: String, content: @Composable () -> Unit) { useToday(); shot(name, content) }
     private fun planWith(p: StepDownPlan?) {

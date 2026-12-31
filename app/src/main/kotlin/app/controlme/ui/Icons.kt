@@ -47,6 +47,15 @@ object NavIcons {
         }
     }
 
+    /** A globe. */
+    val Websites = icon("Websites") {
+        path(stroke = ink, strokeLineWidth = 2f) {
+            moveTo(12f, 3.5f); arcToRelative(8.5f, 8.5f, 0f, true, true, 0f, 17f); arcToRelative(8.5f, 8.5f, 0f, true, true, 0f, -17f); close()
+            moveTo(12f, 3.5f); arcToRelative(4f, 8.5f, 0f, true, true, 0f, 17f); arcToRelative(4f, 8.5f, 0f, true, true, 0f, -17f); close()
+            moveTo(3.5f, 12f); horizontalLineTo(20.5f)
+        }
+    }
+
     /** Bars that step down. */
     val Plan = icon("Plan") {
         path(fill = ink) {

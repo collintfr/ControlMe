@@ -147,6 +147,7 @@ object Strictness {
             add(flag(a.guardSettings, b.guardSettings))
             // A longer emergency is looser.
             add(limit(a.emergencyHours, b.emergencyHours))
+            for (c in SiteCategory.entries) add(allowSet(a.siteExceptions[c].orEmpty(), b.siteExceptions[c].orEmpty()))
             for (f in Feed.entries + null) add(Feeds.compare(Feeds.rules(a, f), Feeds.rules(b, f)))
         },
     )
@@ -174,6 +175,9 @@ object Strictness {
         }
         is Edit.SetFeedTimer -> r.copy(feedTimer = e.on)
         is Edit.SetEmergencyHours -> r.copy(emergencyHours = e.hours.coerceIn(Emergency.HOURS))
+        is Edit.SetSiteExceptions -> r.copy(
+            siteExceptions = if (e.sites.isEmpty()) r.siteExceptions - e.category else r.siteExceptions + (e.category to e.sites),
+        )
         is Edit.ResetAll -> Rules()
     }
 }

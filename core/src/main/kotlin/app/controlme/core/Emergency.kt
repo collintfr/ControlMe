@@ -22,7 +22,8 @@ object Emergency {
 
     /** Ends the emergency at [at]. Break reminders start over, so you don't get one for time that didn't count. */
     fun end(s: State, at: Long): State =
-        if (s.emergencyUntil == null) s else s.copy(emergencyUntil = null, session = s.session?.copy(startedAt = at, lastReminderAt = null))
+        if (s.emergencyUntil == null) s else s.copy(emergencyUntil = null, session = s.session?.copy(startedAt = at, lastReminderAt = null),
+            site = s.site?.copy(startedAt = at, lastReminderAt = null))
 
     /** Ends an emergency whose time is up. Count the open app first, so its time lands on the right side. */
     fun expire(s: State, at: Long): State = s.emergencyUntil?.takeIf { it <= at }?.let { end(s, it) } ?: s

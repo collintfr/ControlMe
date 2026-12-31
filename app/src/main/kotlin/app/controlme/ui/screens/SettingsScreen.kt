@@ -73,7 +73,7 @@ private fun RulesCard(state: State, go: (Route) -> Unit) {
         Link(Copy.SLEEP_LOCKDOWN, if (r.lockdown.enabled) Copy.span(r.lockdown.window) else Copy.OFF, Route.Lockdown)
         val parts = (Feed.entries + null).count { Feeds.rules(r, it).active }
         Link(Copy.PARTS, if (parts == 0) Copy.OFF else Copy.ruleCount(parts), Route.Parts)
-        Link(Copy.ESSENTIAL_APPS, Copy.appCount((r.appsTreatedAs(Group.Essential) - context.systemApps).size), Route.Lockdown)
+        Link(Copy.ESSENTIAL_APPS, Copy.appCount((r.appsTreatedAs(Group.Essential) - context.systemApps).filterNot(Sites::isSite).size), Route.Lockdown)
         Link(Copy.SYSTEM_APPS, Copy.SYSTEM_APPS_SUB, Route.SystemApps)
     }
 }

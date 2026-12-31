@@ -61,6 +61,22 @@ object Gens {
         }
     }
 
+    val hosts = listOf("reddit.com", "old.reddit.com", "x.com", "news.example.org")
+    val host: Arb<String> = Arb.element(hosts)
+    val siteKeys = listOf("site:reddit.com", "site:old.reddit.com", "site:x.com") + SiteCategory.entries.map { it.key }
+    val categories: Arb<Set<SiteCategory>> = Arb.set(Arb.enum<SiteCategory>(), 0..2)
+
+    /** Rules with websites in them. Some are in a group, maybe with apps. */
+    val siteRules: Arb<Rules> = arbitrary {
+        val r = rules.bind()
+        val inGroup = siteKeys.associateWith { Arb.element(groupIds + listOf("", "", "")).bind() }
+        r.copy(
+            apps = r.apps + Arb.map(Arb.element(siteKeys), appRules, 0, 4).bind(),
+            groups = r.groups.mapValues { (id, g) -> g.copy(apps = g.apps + inGroup.filterValues { it == id }.keys) },
+            siteExceptions = Arb.map(Arb.enum<SiteCategory>(), host.map { setOf(it) }, 0, 2).bind(),
+        )
+    }
+
     val feed: Arb<Feed> = Arb.enum<Feed>()
 
     val feedRules: Arb<FeedRules> = arbitrary {
@@ -146,6 +162,8 @@ object Gens {
         Arb.bind(feed.orNull(0.3), feedRules) { f, r -> Edit.SetFeed(f, r) },
         Arb.boolean().map { Edit.SetFeedTimer(it) },
         Arb.int(-5..60).map { Edit.SetEmergencyHours(it) },
+        Arb.bind(Arb.enum<SiteCategory>(), Arb.set(host, 0..2)) { c, h -> Edit.SetSiteExceptions(c, h) },
+        Arb.bind(Arb.element(siteKeys), appRules) { k, r -> Edit.SetApp(k, r) },
         Arb.constant(Edit.ResetAll),
     )
 
@@ -180,6 +198,8 @@ object Gens {
         Arb.constant { t: Long -> Event.SetupFinished(t) },
         pkg.orNull().map { p -> { t: Long -> Event.EmergencyStarted(t, p) } },
         Arb.constant { t: Long -> Event.EmergencyEnded(t) },
+        Arb.bind(host.orNull(0.2), categories) { h, c -> { t: Long -> Event.SiteSeen(BROWSER, h, c, t) } },
+        Arb.constant { t: Long -> Event.BrowserUnreadable(BROWSER, t) },
         Arb.choice(Arb.constant(Page.ControlMeSettings), pkg.map { Page.StoreListing(it) }).map { pg -> { t: Long -> Event.GuardedPage(pg, t) } },
     )
 

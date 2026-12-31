@@ -13,6 +13,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import app.controlme.core.CoreJson
 import app.controlme.core.Cover
+import app.controlme.core.Effect
+import app.controlme.core.Sites
 import app.controlme.engine.startNewTask
 import app.controlme.ui.theme.ControlMeTheme
 import app.controlme.ui.theme.Palette
@@ -53,7 +55,9 @@ class CoverActivity : ComponentActivity() {
 
     /** Close: go to the home screen, so the blocked app stays out of view. */
     private fun leave(r: Cover) {
-        if (r !is Cover.Earn && r !is Cover.Emergency) {
+        // A website's cover is still up in the browser.
+        val site = r is Effect.Block && Sites.isSite(r.pkg)
+        if (r !is Cover.Earn && r !is Cover.Emergency && !site) {
             startNewTask(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
         }
         finish()

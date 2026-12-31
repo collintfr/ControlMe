@@ -67,6 +67,8 @@ class Story(val zone: ZoneId = ZoneId.of("America/Chicago")) {
     fun page(p: Page) { effects = send(Event.GuardedPage(p, now)) }
     fun breatherDone(pkg: String) { effects = send(Event.BreatherDone(pkg, now)) }
     fun earn(target: OverrideTarget, minutes: Int) { effects = send(Event.OverrideEarned(target, minutes, now)) }
+    /** Opens a website in the browser that's open. [on] are the lists it's on. */
+    fun visit(host: String, vararg on: SiteCategory) { effects = send(Event.SiteSeen(state.session!!.onScreen, host, on.toSet(), now)) }
     fun startEmergency(open: String? = null) { effects = send(Event.EmergencyStarted(now, open)) }
     fun endEmergency() { effects = send(Event.EmergencyEnded(now)) }
     fun edit(e: Edit) { effects = send(Event.EditRules(e, now)) }

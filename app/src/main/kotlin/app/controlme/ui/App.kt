@@ -32,9 +32,12 @@ import kotlinx.serialization.Serializable
 sealed interface Route {
     @Serializable data object Today : Route
     @Serializable data object Apps : Route
+    @Serializable data object Websites : Route
     @Serializable data object Plan : Route
     @Serializable data object Settings : Route
     @Serializable data class AppRules(val pkg: String) : Route
+    /** Rules for a website or a category of websites. */
+    @Serializable data class Website(val key: String) : Route
     @Serializable data class AppPlan(val pkg: String) : Route
     @Serializable data object Lockdown : Route
     /** The apps your phone needs, which ControlMe never blocks. */
@@ -55,6 +58,7 @@ private class Tab(val route: Route, val label: String, val icon: ImageVector)
 private val tabs = listOf(
     Tab(Route.Today, Copy.TODAY, NavIcons.Today),
     Tab(Route.Apps, Copy.APPS, NavIcons.Apps),
+    Tab(Route.Websites, Copy.WEBSITES, NavIcons.Websites),
     Tab(Route.Plan, Copy.PLAN, NavIcons.Plan),
     Tab(Route.Settings, Copy.SETTINGS, NavIcons.Settings),
 )
@@ -127,6 +131,8 @@ fun Screens(protection: Protection.Status, onRefresh: () -> Unit) {
 
             screen<Route.Today> { TodayScreen(protection, go) }
             screen<Route.Apps> { AppsScreen(go, avg) }
+            screen<Route.Websites> { WebsitesScreen(go) }
+            screen<Route.Website> { WebsiteScreen(it.toRoute<Route.Website>().key, go, back(it)) }
             screen<Route.Plan> { PlanScreen(null, go, back(it)) }
             screen<Route.Settings> { SettingsScreen(protection, go) }
             screen<Route.AppRules> { AppRulesScreen(it.toRoute<Route.AppRules>().pkg, go, back(it)) }

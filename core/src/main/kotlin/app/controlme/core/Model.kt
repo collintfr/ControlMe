@@ -160,6 +160,8 @@ data class Rules(
     val feedTimer: Boolean = false,
     /** How long an emergency turns everything off. See [Emergency]. */
     val emergencyHours: Int = 24,
+    /** Sites that a category's rules leave alone. Rules for sites and categories are in [apps] and [groups]. See [Sites]. */
+    val siteExceptions: Map<SiteCategory, Set<String>> = emptyMap(),
 ) {
     /** The app's own rules. */
     fun app(pkg: String): AppRules = apps[pkg] ?: AppRules()
@@ -210,8 +212,11 @@ data class Rules(
     fun pool(pkg: String): Set<String> {
         val (_, g) = groupOf(pkg) ?: return setOf(pkg)
         if (!followsGroup(pkg) || g.mode != GroupMode.Shared || g.rules.group != Group.Controlled) return setOf(pkg)
-        return g.apps.filterTo(mutableSetOf()) { app(it).group.sharesLimits }
+        return sharing(g)
     }
+
+    /** The members of [g] whose time counts against a limit it shares. */
+    fun sharing(g: AppGroup): Set<String> = g.apps.filterTo(mutableSetOf()) { app(it).group.sharesLimits }
 }
 
 /** One change to [Rules]. Each edit has a [key]; a new edit replaces a waiting edit with the same key. */
@@ -263,6 +268,10 @@ sealed interface Edit {
 
     @Serializable @SerialName("feedTimer")
     data class SetFeedTimer(val on: Boolean) : Edit { override val key get() = "feedTimer" }
+
+    /** Sites that [category]'s rules leave alone. */
+    @Serializable @SerialName("siteExceptions")
+    data class SetSiteExceptions(val category: SiteCategory, val sites: Set<String>) : Edit { override val key get() = "siteExceptions:${category.name}" }
 
     @Serializable @SerialName("emergencyHours")
     data class SetEmergencyHours(val hours: Int) : Edit { override val key get() = "emergencyHours" }
@@ -372,6 +381,11 @@ data class State(
     val emergencyReady: Boolean = true,
     /** epoch day -> package -> milliseconds used during an emergency. This time isn't in [usage]. */
     val emergencyUsage: Map<Int, Map<String, Long>> = emptyMap(),
+    /** epoch day -> app and site keys -> milliseconds. See [Sites.together]. This time is in [usage] too, on the app. */
+    val siteUse: Map<Int, Map<String, Long>> = emptyMap(),
+    val site: SiteSession? = null,
+    val lastSite: LastSite? = null,
+    val browsers: Map<String, BrowserCheck> = emptyMap(),
 )
 
 /** Facts about the phone that the shell supplies. Not saved. */

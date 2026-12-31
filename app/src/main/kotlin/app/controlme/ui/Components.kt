@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import app.controlme.catalog
+import app.controlme.core.Sites
 import app.controlme.ui.theme.Palette
 
 @Composable
@@ -44,6 +45,7 @@ fun Ring(share: Float, modifier: Modifier = Modifier, stroke: Dp = 14.dp, color:
 
 @Composable
 fun AppIcon(pkg: String, size: Dp = 36.dp) {
+    if (Sites.isSite(pkg)) return SiteIcon(size)
     val context = LocalContext.current
     val bmp = remember(pkg) { context.catalog.icon(pkg)?.toBitmap(96, 96)?.asImageBitmap() }
     if (bmp != null) {
@@ -56,6 +58,12 @@ fun AppIcon(pkg: String, size: Dp = 36.dp) {
         ) { Text(label.take(1), fontWeight = FontWeight.Bold) }
     }
 }
+
+/** A globe. It stands for any website. */
+@Composable
+private fun SiteIcon(size: Dp) = Box(
+    Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(Palette.Surface2), contentAlignment = Alignment.Center,
+) { Icon(NavIcons.Websites, contentDescription = null, tint = Palette.Accent, modifier = Modifier.size(size * 0.62f)) }
 
 /** A screen that scrolls, with the usual margins and room at the end. */
 @Composable

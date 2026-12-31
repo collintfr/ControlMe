@@ -20,6 +20,7 @@ import app.controlme.core.Feeds
 import app.controlme.core.GROUP_ORDER
 import app.controlme.core.Group
 import app.controlme.core.Rules
+import app.controlme.core.Sites
 import app.controlme.engine.AppInfo
 import app.controlme.ui.*
 import app.controlme.ui.theme.Palette
@@ -58,7 +59,7 @@ private fun SingleAppsView(go: (Route) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf<Group?>(null) }
     // Banned apps may not be installed, but they still belong on the list.
-    val all = remember(apps, rules.apps) { apps + (rules.apps.keys - system - apps.map { it.pkg }.toSet()).map { AppInfo(it, it) } }
+    val all = remember(apps, rules.apps) { apps + (rules.apps.keys.filterNot(Sites::isSite).toSet() - system - apps.map { it.pkg }.toSet()).map { AppInfo(it, it) } }
     fun byKind(list: List<AppInfo>) = list.groupBy { rules.effective(it.pkg).group }
     val counts = byKind(all).mapValues { it.value.size }
     val shown = byKind(all.matching(query)).filterKeys { filter == null || it == filter }

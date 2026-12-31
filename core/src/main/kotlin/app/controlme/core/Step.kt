@@ -37,6 +37,14 @@ sealed interface Event {
     /** A feed is on screen, or [feed] is null because it's gone. Sent again now and then while it stays. */
     data class FeedSeen(val feed: Feed?, override val at: Long, val story: Boolean = false, val message: Boolean = false) : Event
 
+    /**
+     * [browser] shows a website, or [host] is null because it shows something else, like a new tab.
+     * [categories] are the lists the site is on. Sent again now and then while it stays.
+     */
+    data class SiteSeen(val browser: String, val host: String?, val categories: Set<SiteCategory>, override val at: Long) : Event
+    /** ControlMe looked for [browser]'s address bar for a while and didn't find it. */
+    data class BrowserUnreadable(val browser: String, override val at: Long) : Event
+
     /** You started an emergency. [open] is the blocked app to go back to, if you started it from a block. */
     data class EmergencyStarted(override val at: Long, val open: String? = null) : Event
     data class EmergencyEnded(override val at: Long) : Event
@@ -89,12 +97,17 @@ sealed interface Effect {
         val opensAgainAt: Long?,
         val overridesLeft: Int?,
         val canOverride: Boolean,
+        /** Whose rule blocks it. For a website, it can be a category's rule. */
+        val rule: String = pkg,
     ) : Effect, Cover
     @Serializable data class Guard(val overridesLeft: Int?, val canOverride: Boolean) : Effect, Cover
     /** Close the feed, but leave the rest of the app open. */
     data class BlockFeed(val feed: Feed, val story: Boolean, val message: Boolean, val block: FeedBlock) : Effect
     /** Let the feed play, and ask again within [checkInMs]. */
     data class AllowFeed(val feed: Feed, val story: Boolean, val message: Boolean, val checkInMs: Long, val timer: FeedTimer?) : Effect
+    /** Nothing blocks what the browser shows, so take any website cover down. */
+    data object AllowSite : Effect
+    data class CantReadBrowser(val browser: String) : Effect
     data class BreakReminder(val pkg: String, val minutes: Int) : Effect
     data class LockdownSoon(val startsAt: Long) : Effect
     data class LockdownStarted(val endsAt: Long) : Effect
@@ -177,7 +190,7 @@ object Core {
         var s = state
         if (event is Event.ServiceStarted) s = restart(s.copy(feedSession = null), at)
         s = housekeeping(env, s, at)
-        var d = handle(env, s, event)
+        var d = handle(env, s, event).let { it.copy(state = Sites.settle(it.state, at)) }
         // When your lockdown times change, or setup ends, an old lockdown notice may be wrong.
         // Clear it, and let ControlMe remind you again for the new times.
         val lockdownChanged = state.rules.lockdown != d.state.rules.lockdown
@@ -193,9 +206,9 @@ object Core {
 
     private fun restart(s: State, at: Long): State {
         val cur = s.session ?: return s
-        val last = s.lastSeen ?: return s.copy(session = null)
+        val last = s.lastSeen ?: return s.copy(session = null, site = null)
         val gaps = if (at - last > GAP_REPORT_MS) (s.gaps + Gap(last, at)).takeLast(20) else s.gaps
-        return s.copy(session = null, lastApp = LastApp(cur.pkg, last, cur.helper), gaps = gaps)
+        return Sites.settle(s.copy(session = null, lastApp = LastApp(cur.pkg, last, cur.helper), gaps = gaps), last)
     }
 
     private fun housekeeping(env: Env, s0: State, at: Long): State {
@@ -209,7 +222,7 @@ object Core {
         // Waiting rule changes whose time has come.
         val (due, waiting) = s.pending.partition { it.effectiveAt <= at }
         s = due.sortedBy { it.effectiveAt }.fold(s) { acc, p -> applyNow(acc, p.edit) }.copy(pending = waiting)
-        s = Emergency.expire(Feeds.count(env, Usage.countSession(s, at, env.zone), at), at)
+        s = Emergency.expire(Feeds.count(env, Usage.countSession(Sites.count(s, at, env), at, env.zone), at), at)
         s = Limits.settlePlans(dropOld(s, today, at), env, today)
         // Remember today's limit, so trends can show what it was.
         val limit = Limits.totalMin(s, today)
@@ -223,6 +236,7 @@ object Core {
             opens = s.opens.recent(),
             emergencyUsage = s.emergencyUsage.recent(),
             feedUse = s.feedUse.recent(),
+            siteUse = s.siteUse.recent(),
             totalLimits = s.totalLimits.recent(),
             grants = s.grants.filter { it.until > at },
             breatherPass = s.breatherPass.filterValues { it >= at },
@@ -237,6 +251,7 @@ object Core {
             ruleOverridesUsed = s.ruleOverridesUsed, hadBankReset = s.hadBankReset, installs = s.installs,
             lastApp = s.lastApp, lastSeen = s.lastSeen, gaps = s.gaps,
             feedUse = s.feedUse, feedIntervals = s.feedIntervals, feedSession = s.feedSession,
+            siteUse = s.siteUse, site = s.site, lastSite = s.lastSite, browsers = s.browsers,
             emergencyUntil = s.emergencyUntil, emergencyReady = s.emergencyReady, emergencyUsage = s.emergencyUsage,
         )
         val rules = Strictness.apply(s.rules, edit)
@@ -248,7 +263,7 @@ object Core {
         return s.copy(rules = rules, plans = plans, newApps = s.newApps.filter { rules.groupOf(it) == null })
     }
 
-    private fun blockEffect(env: Env, s: State, pkg: String, reason: BlockReason, at: Long) = Effect.Block(
+    internal fun blockEffect(env: Env, s: State, pkg: String, reason: BlockReason, at: Long) = Effect.Block(
         pkg = pkg,
         reason = reason,
         opensAgainAt = Gate.opensAgainAt(env, s, pkg, reason, at),
@@ -293,6 +308,8 @@ object Core {
         is Event.CancelPending -> Decision(s.copy(pending = s.pending.filterNot { it.id == e.id }), listOf(Effect.RefreshWidget))
         is Event.ServiceStarted -> Decision(s)
         is Event.FeedSeen -> feedSeen(env, s, e)
+        is Event.SiteSeen -> Sites.seen(env, s, e)
+        is Event.BrowserUnreadable -> Sites.unreadable(env, s, e.browser, e.at)
         is Event.EmergencyStarted -> if (!Emergency.canStart(s, e.at)) Decision(s) else {
             Decision(Emergency.start(s, e.at), listOfNotNull(Effect.ClearLockdownNotice, e.open?.let(Effect::Launch), Effect.RefreshWidget))
         }
@@ -396,6 +413,7 @@ object Core {
                 s = s.copy(session = cur.copy(lastReminderAt = at))
             }
         }
+        if (s.session != null) Sites.tick(env, s, at).let { s = it.state; fx += it.effects }
         fx += Effect.RefreshWidget
         return Decision(s, fx)
     }

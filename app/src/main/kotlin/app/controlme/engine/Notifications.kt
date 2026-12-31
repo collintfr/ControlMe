@@ -32,6 +32,7 @@ enum class Notice(val id: Int, val channel: Channel) {
     Overrides(14, Channel.Alerts),
     NewApps(15, Channel.Reminders),
     Blocked(16, Channel.Alerts),
+    Browser(17, Channel.Alerts),
 }
 
 object Notifications {

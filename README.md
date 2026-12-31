@@ -14,6 +14,11 @@ ControlMe helps you use your phone less. Unlike Android's Digital Wellbeing, it 
 - **Banned apps:** ControlMe blocks them and asks you to uninstall them.
 - **Controlled apps:** For each app, you choose any of these rules: a daily limit, a wait before opening, allowed times, a limit on opens per day, or an override for every open.
 - **Parts of apps:** Block Shorts, Reels, TikTok videos, Spotlight, or Stories, and keep the rest of the app. You can also set a daily limit, a few minutes in every hour, or times when a feed is closed. One set of rules can cover every feed together. An app update can break this until ControlMe catches up.
+- **Websites:** Set rules for a website, like reddit.com, or for a whole category: adult, social media, or gambling. Use the same rules as apps, or put a website in a group so it shares a limit with its app. ControlMe covers the page and leaves the address bar free.
+  - ControlMe reads your browser's address bar. It doesn't use a VPN, so Tailscale, Proton VPN, and others keep working. It keeps only the names of websites you set rules for.
+  - The Websites tab shows which of your browsers work. If ControlMe can't read a browser, the browser still opens, and ControlMe tells you.
+  - It can't see websites that open inside other apps, or web apps you install to your home screen. Sound can keep playing under the cover.
+  - The category lists come from [HaGeZi's DNS blocklists](https://github.com/hagezi/dns-blocklists) (GPLv3). A copy ships with the app. ControlMe downloads new ones each week, but only for categories you use.
 - **Daily total:** One limit for all the apps that count. You choose which apps don't count.
 - **Essential apps:** They always open, even during lockdown or when your total runs out. Their time still counts, so your total shows all your phone time.
 - **System apps:** ControlMe finds the apps your phone needs, like your home screen, keyboard, phone app, and VPN. It never blocks or counts them. You can see the list in Settings, but you can't change it.

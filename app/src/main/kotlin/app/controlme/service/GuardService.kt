@@ -23,6 +23,7 @@ import app.controlme.core.Feeds
 import app.controlme.core.Group
 import app.controlme.core.GuardPatterns
 import app.controlme.core.Page
+import app.controlme.core.Sites
 import app.controlme.engine
 import com.scrolless.app.FeedOnScreen
 import com.scrolless.app.ScreenWatcher
@@ -52,6 +53,7 @@ class GuardService : AccessibilityService() {
     private var feeds: ScreenWatcher? = null
     private var lastToastAt = 0L
     private val shield by lazy { Shield(this) }
+    private val sites by lazy { SiteWatcher(this, scope) }
     private var settling: Job? = null
     private var watchingShield: Job? = null
 
@@ -92,6 +94,7 @@ class GuardService : AccessibilityService() {
         keyboards = catalog.keyboards()
         refreshApps()
         engine.send { Event.ServiceStarted(it) }
+        sites.start()
         feeds?.stop()
         feeds = ScreenWatcher(this, SavedTimerPosition(this)) { f ->
             engine.send { Event.FeedSeen(f?.feed, it, f?.isStory == true, f?.sentByDm == true) }
@@ -110,6 +113,7 @@ class GuardService : AccessibilityService() {
     private fun refreshApps(then: () -> Unit = {}) {
         scope.launch {
             keyboards = withContext(Dispatchers.IO) { engine.refreshEnv(); catalog.keyboards() }
+            sites.refreshBrowsers()
             then()
         }
     }
@@ -139,6 +143,7 @@ class GuardService : AccessibilityService() {
         val front = front()
         shield.follow(front, engine.state.value.session?.pkg)
         engine.send { Event.Tick(it, front) }
+        sites.read()
     }
 
     /** Looks again a moment after windows change. If you swiped back to a blocked app, this catches it. */
@@ -156,6 +161,12 @@ class GuardService : AccessibilityService() {
         return true
     }
 
+    /** Covers a website, or one that makes you wait. */
+    fun coverSite(c: Cover) = sites.cover(c)
+    fun allowSite() = sites.allow()
+    /** Checks the open website again, like after you earn more time. */
+    fun checkSite() = sites.read(again = true)
+
     private fun stopTicker() { ticker?.cancel(); ticker = null }
 
     /** If [pkg] is already in front, picks up right where you were. Returns false if it still has to be opened. */
@@ -163,8 +174,9 @@ class GuardService : AccessibilityService() {
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         watchFeeds(e)
-        if (e.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) lookSoon()
+        if (e.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) { lookSoon(); sites.changed(null) }
         val pkg = e.packageName?.toString() ?: return
+        sites.changed(pkg)
         WindowMapper.foreground(e.eventType, pkg, e.className?.toString(), keyboards)?.let { p ->
             engine.send { Event.Foreground(p, it) }
         }
@@ -212,7 +224,7 @@ class GuardService : AccessibilityService() {
         lastGuardCheck = now
         val root = rootInActiveWindow ?: return
         val state = engine.state.value
-        val banned = state.rules.appsTreatedAs(Group.Banned).associateBy(catalog::label)
+        val banned = state.rules.appsTreatedAs(Group.Banned).filterNot(Sites::isSite).associateBy(catalog::label)
         val newApps = Core.appsInGrace(state, now).map(catalog::label).toSet()
         val page = GuardPatterns.classify(pkg, textsIn(root), getString(R.string.app_name), banned, newApps) ?: return
         if (page == lastPage && now - lastPageAt < 3_000) return
@@ -223,11 +235,7 @@ class GuardService : AccessibilityService() {
 
     /** The words on screen, from the first [MAX_NODES] parts of it. */
     private fun textsIn(root: AccessibilityNodeInfo): List<String> {
-        fun parts(node: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> = sequence {
-            yield(node)
-            for (i in 0 until node.childCount) node.getChild(i)?.let { yieldAll(parts(it)) }
-        }
-        return parts(root).take(MAX_NODES).flatMap { sequenceOf(it.text, it.contentDescription) }
+        return root.parts().take(MAX_NODES).flatMap { sequenceOf(it.text, it.contentDescription) }
             .mapNotNull { it?.toString()?.takeIf(String::isNotBlank) }.toList()
     }
 
@@ -237,6 +245,7 @@ class GuardService : AccessibilityService() {
         instance = null
         feeds?.stop()
         shield.hide()
+        sites.stop()
         runCatching { unregisterReceiver(screen) }
         runCatching { unregisterReceiver(packages) }
         scope.cancel()

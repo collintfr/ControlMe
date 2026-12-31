@@ -6,6 +6,7 @@ import app.controlme.core.Copy
 import app.controlme.core.Cover
 import app.controlme.core.Effect
 import app.controlme.core.Limits
+import app.controlme.core.Sites
 import app.controlme.core.Time
 import app.controlme.service.GuardService
 import app.controlme.ui.cover.CoverActivity
@@ -49,16 +50,18 @@ class EffectRunner(private val context: Context, private val engine: Engine, pri
     private fun run(e: Effect) {
         val zone = engine.env.zone
         when (e) {
-            is Effect.Breather -> if (!shield(e)) cover(e)
+            is Effect.Breather -> if (Sites.isSite(e.pkg)) GuardService.instance?.coverSite(e) else if (!shield(e)) cover(e)
             // If the shield can't show, use the cover. Don't press Home first: after Home, Android blocks
             // new screens for a few seconds, so the cover often wouldn't show.
-            is Effect.Block -> if (!shield(e)) cover(e) {
+            is Effect.Block -> if (Sites.isSite(e.pkg)) GuardService.instance?.coverSite(e) else if (!shield(e)) cover(e) {
                 blockTitle(e) to Copy.blockBody(e.reason, e.opensAgainAt, zone)
             }
+            Effect.AllowSite -> GuardService.instance?.allowSite()
+            is Effect.CantReadBrowser -> notify(Notice.Browser, Copy.CANT_READ_BROWSER, Copy.cantReadBrowser(catalog.label(e.browser)))
             is Effect.BlockFeed -> GuardService.instance?.blockFeed(e, Copy.feedBlockTitle(e.feed, e.story), Copy.feedBlockBody(e.block, zone))
             is Effect.AllowFeed -> GuardService.instance?.allowFeed(e)
             is Effect.Guard -> cover(e) { Copy.GUARD_FALLBACK_TITLE to Copy.GUARD_FALLBACK_BODY }
-            is Effect.Launch -> if (GuardService.instance?.resume(e.pkg) != true) {
+            is Effect.Launch -> if (Sites.isSite(e.pkg)) GuardService.instance?.checkSite() else if (GuardService.instance?.resume(e.pkg) != true) {
                 context.packageManager.getLaunchIntentForPackage(e.pkg)?.let(context::startNewTask)
             }
             is Effect.BreakReminder -> notify(Notice.Break, Copy.TIME_FOR_A_BREAK, Copy.breakReminder(catalog.label(e.pkg), e.minutes))
@@ -87,8 +90,8 @@ class EffectRunner(private val context: Context, private val engine: Engine, pri
 
     private fun blockTitle(e: Effect.Block): String {
         val state = engine.state.value
-        val limit = Limits.behind(e.reason, state, Time.day(System.currentTimeMillis(), engine.env.zone), e.pkg)
-        return Copy.blockTitle(e.reason, catalog.label(e.pkg), limit, state.rules.groupOf(e.pkg)?.second?.name)
+        val limit = Limits.behind(e.reason, state, Time.day(System.currentTimeMillis(), engine.env.zone), e.rule)
+        return Copy.blockTitle(e, limit, state.rules.groupOf(e.rule)?.second?.name, catalog::label)
     }
 
     private companion object {

@@ -159,4 +159,6 @@ internal fun Event.shift(by: Long): Event = when (this) {
     is Event.FeedSeen -> copy(at = at + by)
     is Event.EmergencyStarted -> copy(at = at + by)
     is Event.EmergencyEnded -> copy(at = at + by)
+    is Event.SiteSeen -> copy(at = at + by)
+    is Event.BrowserUnreadable -> copy(at = at + by)
 }

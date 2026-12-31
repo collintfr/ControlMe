@@ -4,6 +4,8 @@ package app.controlme.core
 data class AppUse(val pkg: String, val usedMs: Long, val limitMin: Int?, val counts: Boolean, val group: Group, val opens: Int, val maxOpens: Int?, val emergencyMs: Long = 0L) {
     /** False for apps you set to Not counted. */
     val tracked: Boolean get() = group.tracked
+    /** A website or a category of websites. Its time is part of its browser's time. */
+    val isSite: Boolean get() = Sites.isSite(pkg)
 }
 
 /** Today's use for one group. [id] is null for apps in no group. */
@@ -35,6 +37,8 @@ data class Today(
     val emergencyUntil: Long? = null,
     /** False once you've used your emergency. Today warns you until you get it back. */
     val emergencyReady: Boolean = true,
+    /** Today's [State.siteUse], for [Summary.byGroup]. */
+    val siteUse: Map<String, Long> = emptyMap(),
 ) {
     /** Apps to list by default. Leaves out apps you set to Not counted. */
     val trackedApps: List<AppUse> get() = apps.filter { it.tracked }
@@ -50,9 +54,11 @@ object Summary {
         // Count the open session up to now, so the numbers are fresh.
         val s = Usage.countSession(state, at, env.zone)
         val used = s.usage[day].orEmpty()
-        val apps = (used.keys + s.emergencyUsage[day].orEmpty().keys).map { pkg ->
+        val siteUse = s.siteUse[day].orEmpty()
+        val sites = Sites.keysIn(siteUse).filter { it in s.rules.apps || s.rules.groupOf(it) != null }
+        val apps = (used.keys + sites + s.emergencyUsage[day].orEmpty().keys).map { pkg ->
             val r = s.rules.effective(pkg)
-            AppUse(pkg, used[pkg] ?: 0L, Limits.appMin(s, day, pkg), Usage.counts(s.rules, env, pkg), r.group, Usage.opens(s, day, pkg),
+            AppUse(pkg, Usage.appMs(s, day, pkg), Limits.appMin(s, day, pkg), Usage.counts(s.rules, env, pkg), r.group, Usage.opens(s, day, pkg),
                 if (r.group == Group.Controlled) r.maxOpensPerDay else null, Emergency.appMs(s, day, pkg))
         }.filter { it.pkg != env.self && it.pkg !in env.alwaysAllowed }.sortedByDescending { it.usedMs }
         val dayStart = Time.startOfDay(day, env.zone)
@@ -70,21 +76,28 @@ object Summary {
             pending = s.pending.sortedBy { it.effectiveAt },
             emergencyUntil = Emergency.endsAt(s, at),
             emergencyReady = s.emergencyReady,
+            siteUse = siteUse,
         )
     }
 
-    /** Adds up [apps] by group, most used first. Apps in no group come last, together. */
-    fun byGroup(rules: Rules, apps: List<AppUse>): List<GroupUse> =
-        apps.groupBy { rules.groupOf(it.pkg)?.first }.map { (id, list) ->
+    /**
+     * Adds up [apps] by group, most used first. Apps in no group come last, together. [siteUse] is today's website time.
+     * A website only shows in the group you put it in, and its minutes count once, even if its browser is there too.
+     */
+    fun byGroup(rules: Rules, apps: List<AppUse>, siteUse: Map<String, Long> = emptyMap()): List<GroupUse> {
+        val usedMs = apps.filterNot { it.isSite }.associate { it.pkg to it.usedMs }
+        return apps.filter { !it.isSite || rules.groupOf(it.pkg) != null }.groupBy { rules.groupOf(it.pkg)?.first }.map { (id, list) ->
             val g = id?.let { rules.groups[it] }
+            fun together(some: List<AppUse>) = Sites.together(usedMs, siteUse, some.map { it.pkg }.toSet())
             GroupUse(
                 id = id, name = g?.name, kind = g?.rules?.group ?: Group.Normal,
-                usedMs = list.sumOf { it.usedMs },
+                usedMs = together(list),
                 limitMin = g?.takeIf { it.mode == GroupMode.Shared && it.rules.group == Group.Controlled }?.rules?.dailyLimitMin,
-                limitUsedMs = list.filter { it.group.sharesLimits }.sumOf { it.usedMs },
+                limitUsedMs = together(list.filter { it.pkg in g?.let(rules::sharing).orEmpty() }),
                 apps = list.sortedByDescending { it.usedMs }.map { it.pkg },
             )
         }.sortedWith(compareBy<GroupUse> { it.id == null }.thenByDescending { it.usedMs })
+    }
 
     /** Average daily time in apps that count toward your total, from Android's usage history. */
     fun avgCounted(rules: Rules, env: Env, avgMsPerDay: Map<String, Long>): Long =

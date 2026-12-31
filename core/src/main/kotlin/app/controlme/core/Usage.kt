@@ -27,15 +27,16 @@ object Usage {
     fun addOpen(state: State, day: Int, pkg: String): Map<Int, Map<String, Int>> =
         state.opens + (day to state.opens[day].orEmpty() + (pkg to opens(state, day, pkg) + 1))
 
-    /** Whether time in [pkg] adds to your daily total. */
+    /** Whether time in [pkg] adds to your daily total. A website's time adds through its browser. */
     fun counts(rules: Rules, env: Env, pkg: String): Boolean {
-        if (pkg == env.self || pkg in env.alwaysAllowed) return false
+        if (pkg == env.self || pkg in env.alwaysAllowed || Sites.isSite(pkg)) return false
         return counts(rules.effective(pkg))
     }
 
     fun counts(r: AppRules): Boolean = r.group.tracked && (r.group != Group.Controlled || r.countsTowardTotal)
 
-    fun appMs(state: State, day: Int, pkg: String): Long = state.usage[day]?.get(pkg) ?: 0L
+    fun appMs(state: State, day: Int, pkg: String): Long =
+        if (Sites.isSite(pkg)) Sites.usedMs(state.siteUse[day].orEmpty(), pkg) else state.usage[day]?.get(pkg) ?: 0L
 
     fun totalMs(state: State, env: Env, day: Int): Long =
         state.usage[day].orEmpty().entries.filter { counts(state.rules, env, it.key) }.sumOf { it.value }
@@ -43,7 +44,8 @@ object Usage {
     fun opens(state: State, day: Int, pkg: String): Int = state.opens[day]?.get(pkg) ?: 0
 
     /** Time today in [pkg] and the apps that share its limit. */
-    fun poolMs(state: State, day: Int, pkg: String): Long = state.rules.pool(pkg).sumOf { appMs(state, day, it) }
+    fun poolMs(state: State, day: Int, pkg: String): Long =
+        Sites.together(state.usage[day].orEmpty(), state.siteUse[day].orEmpty(), state.rules.pool(pkg))
 
     /** Opens today of [pkg] and the apps that share its limit. */
     fun poolOpens(state: State, day: Int, pkg: String): Int = state.rules.pool(pkg).sumOf { opens(state, day, it) }

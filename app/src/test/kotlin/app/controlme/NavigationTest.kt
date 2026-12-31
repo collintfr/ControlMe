@@ -88,6 +88,23 @@ class NavigationTest {
         sees(Copy.ADD_A_GROUP)
     }
 
+    @Test fun removingAWebsiteGoesBackToTheList() {
+        start()
+        ctx.engine.run { replaceState(state.value.copy(rules = Rules(apps = mapOf("site:example.org" to AppRules(Group.Controlled))))) }
+        tab(Copy.WEBSITES)
+        tap("example.org")
+        sees(Copy.siteHelp("example.org"))
+        tap(Copy.REMOVE_WEBSITE)
+        sees(Copy.NO_WEBSITES)
+    }
+
+    @Test fun aCategoryOpensItsRules() {
+        start()
+        tab(Copy.WEBSITES)
+        tap(Copy.siteCategory(SiteCategory.Social))
+        sees(Copy.categoryHelp(SiteCategory.Social))
+    }
+
     @Test fun lockdownListsAppsFromEssentialGroups() {
         start(kind = Group.Essential)
         tab(Copy.SETTINGS)

@@ -3,6 +3,8 @@ package app.controlme.service
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
@@ -32,19 +34,35 @@ class Shield(private val service: AccessibilityService) {
     private var cover by mutableStateOf<Cover?>(null)
     private var view: ShieldView? = null
     private var target = ShieldTarget("", null, 0L)
+    private var area: Rect? = null
+    private var hasBar by mutableStateOf(false)
 
     val up: Boolean get() = view != null
 
-    /** Covers the screen. [front] is the app in front now. Returns false if Android refused. */
-    fun show(c: Cover, front: String?): Boolean {
+    /**
+     * Covers the screen, or only [area] for a website. [front] is the app in front now. [hasBar] means you can still
+     * reach the address bar. Returns false if Android refused.
+     */
+    fun show(c: Cover, front: String?, area: Rect? = null, hasBar: Boolean = false): Boolean {
         val pkg = (c as? Effect.Block)?.pkg ?: (c as? Effect.Breather)?.pkg ?: return false
         val now = System.currentTimeMillis()
         if (!up || target.pkg != pkg) target = ShieldTarget(pkg, front, now)
         cover = c
-        if (up) return true
+        if (up) { if (area != null) move(area, hasBar); return true }
+        this.area = area
+        this.hasBar = hasBar
         val v = ShieldView(service) { goHome() }
-        v.content.setContent { ControlMeTheme { cover?.let { ShieldScreen(it, onClose = ::goHome) } } }
+        v.content.setContent { ControlMeTheme { cover?.let { ShieldScreen(it, hasBar = this.hasBar, onClose = if (area == null) ::goHome else ::goBack) } } }
         return runCatching { windows.addView(v, layout()) }.onSuccess { view = v; v.start() }.isSuccess
+    }
+
+    /** Moves the cover, like when the address bar moves or the keyboard opens. */
+    fun move(area: Rect, hasBar: Boolean) {
+        val v = view ?: return
+        this.hasBar = hasBar
+        if (area == this.area) return
+        this.area = area
+        runCatching { windows.updateViewLayout(v, layout()) }
     }
 
     /** Takes the shield down once [front] is another app, or [sessionPkg] shows the core let the app open. */
@@ -64,11 +82,23 @@ class Shield(private val service: AccessibilityService) {
 
     private fun goHome() { service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME) }
 
-    private fun layout() = LayoutParams(
+    private fun goBack() { service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) }
+
+    private fun layout() = area?.let(::pageLayout) ?: LayoutParams(
         LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
         // It takes the focus from the app, so the keyboard closes and typing can't reach the app.
         LayoutParams.FLAG_LAYOUT_IN_SCREEN or LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.OPAQUE,
     ).apply { layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
+}
+
+/** Covers only [area]. Touches outside it and all typing go to the browser, so you can enter another address. */
+private fun pageLayout(area: Rect) = LayoutParams(
+    area.width(), area.height(), area.left, area.top, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+    LayoutParams.FLAG_LAYOUT_IN_SCREEN or LayoutParams.FLAG_LAYOUT_NO_LIMITS or LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL,
+    PixelFormat.OPAQUE,
+).apply {
+    gravity = Gravity.TOP or Gravity.START
+    layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
 }
 
 /**

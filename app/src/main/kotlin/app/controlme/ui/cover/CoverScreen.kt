@@ -85,14 +85,15 @@ fun CoverScreen(request: Cover, onLeave: () -> Unit, onFinish: () -> Unit) {
     }
 }
 
-/** What the shield shows over a blocked app. Challenges open in [CoverActivity], because they need a keyboard. */
+/** What the shield shows over a blocked app. Challenges open in [CoverActivity], because they need a keyboard.
+ * [hasBar] means you can still reach the browser's address bar. */
 @Composable
-fun ShieldScreen(c: Cover, onClose: () -> Unit) {
+fun ShieldScreen(c: Cover, hasBar: Boolean = false, onClose: () -> Unit) {
     val context = LocalContext.current
     CoverFrame {
         when (c) {
             is Effect.Breather -> BreatherScreen(c, onClose, { CoverActivity.show(context, it) }) { context.engine.send { Event.BreatherDone(c.pkg, it) } }
-            is Effect.Block -> BlockScreen(c, onClose, { CoverActivity.show(context, it) }, earn = null)
+            is Effect.Block -> BlockScreen(c, onClose, { CoverActivity.show(context, it) }, earn = null, hasBar)
             else -> {}
         }
     }
@@ -128,7 +129,7 @@ private fun BreatherScreen(r: Effect.Breather, onClose: () -> Unit, onMore: (Cov
         }
         Text(Copy.opensToday(name, r.opensToday), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
         Text(Copy.STILL_WANT, color = Palette.Muted, modifier = Modifier.padding(top = 4.dp, bottom = 32.dp))
-        BigButton(Copy.close(name), onClick = onClose)
+        BigButton(if (Sites.isSite(r.pkg)) Copy.GO_BACK else Copy.close(name), onClick = onClose)
         Gap()
         BigButton(Copy.openIn(name, left), enabled = left == 0, outlined = true, onClick = onOpen)
         EmergencyButton(r.pkg, onMore)
@@ -137,20 +138,23 @@ private fun BreatherScreen(r: Effect.Breather, onClose: () -> Unit, onMore: (Cov
 
 /** Why the app is blocked. The shield can't show challenges, so it passes no [earn] and opens them with [onMore]. */
 @Composable
-private fun BlockScreen(r: Effect.Block, onClose: () -> Unit, onMore: (Cover) -> Unit, earn: Earn?) {
+private fun BlockScreen(r: Effect.Block, onClose: () -> Unit, onMore: (Cover) -> Unit, earn: Earn?, hasBar: Boolean = false) {
     val context = LocalContext.current
     val engine = context.engine
     val name = remember(r.pkg) { context.catalog.label(r.pkg) }
     val state = rememberState()
-    val limit = Limits.behind(r.reason, state, Time.day(engine.time(), engine.env.zone), r.pkg)
+    val site = Sites.isSite(r.pkg)
+    val limit = Limits.behind(r.reason, state, Time.day(engine.time(), engine.env.zone), r.rule)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
         Gap(24.dp)
         AppIcon(r.pkg, 64.dp)
         Gap(24.dp)
-        Text(Copy.blockTitle(r.reason, name, limit, state.rules.groupOf(r.pkg)?.second?.name), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-        Text(Copy.blockBody(r.reason, r.opensAgainAt, engine.env.zone), color = Palette.Muted, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp, bottom = 24.dp))
-        BigButton(Copy.close(name), onClick = onClose)
-        if (r.reason == BlockReason.Banned) {
+        Text(Copy.blockTitle(r, limit, state.rules.groupOf(r.rule)?.second?.name, context.catalog::label), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        Text(Copy.blockBody(r.reason, r.opensAgainAt, engine.env.zone, site), color = Palette.Muted, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp, bottom = 24.dp))
+        BigButton(if (Sites.isSite(r.pkg)) Copy.GO_BACK else Copy.close(name), onClick = onClose)
+        if (site && earn == null) Hint(Copy.closeSite(hasBar), Modifier.padding(top = 8.dp))
+        if (site && r.reason == BlockReason.Banned) Unit
+        else if (r.reason == BlockReason.Banned) {
             Gap()
             BigButton(Copy.UNINSTALL, outlined = true) { context.startActivity(uninstallIntent(r.pkg)) }
         } else if (earn == null) {

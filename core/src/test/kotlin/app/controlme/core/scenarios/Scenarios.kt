@@ -505,6 +505,35 @@ class Scenarios : FunSpec({
         startEmergency(); Copy.emergencyUntil(today().emergencyUntil!!, now, zone) shouldBe "Emergency until 3:31 PM on Wednesday"
         endEmergency(); today().emergencyUntil shouldBe null
     }
+
+    story("29. Reddit's app and website share one limit") {
+        rules(Rules(
+            dailyTotalMin = 120,
+            groups = mapOf("r" to AppGroup("Reddit", setOf(REDDIT, "site:reddit.com"), AppRules(Group.Controlled, dailyLimitMin = 30))),
+        ))
+        at("Mon 19:00"); open(REDDIT); use(20)
+        home(); open(CHROME); visit("example.org"); expectOpen(CHROME); use(5)
+        visit("old.reddit.com"); use(10)
+        expectBlocked("site:reddit.com", BlockReason.GroupLimit)
+        // Chrome stays open, and another website works.
+        visit("example.org"); effects shouldBe listOf(Effect.AllowSite)
+        // The app is blocked too, and your total counted every minute once.
+        today().usedMs shouldBe 35 * Time.MINUTE
+        home(); open(REDDIT); expectBlocked(REDDIT, BlockReason.GroupLimit)
+    }
+
+    story("30. A blocked category, with one website you allow") {
+        rules(Rules(apps = mapOf(SiteCategory.Social.key to AppRules(Group.Banned))))
+        at("Mon 09:00"); open(CHROME); visit("www.instagram.com", SiteCategory.Social)
+        expectBlocked("site:instagram.com", BlockReason.Banned)
+        visit("www.linkedin.com", SiteCategory.Social); expectBlocked("site:linkedin.com", BlockReason.Banned)
+
+        // Allowing LinkedIn is looser, so it waits a day.
+        edit(Edit.SetSiteExceptions(SiteCategory.Social, setOf("linkedin.com")))
+        visit("www.linkedin.com", SiteCategory.Social); expectBlocked("site:linkedin.com", BlockReason.Banned)
+        at("Tue 09:01"); open(CHROME); visit("www.linkedin.com", SiteCategory.Social); effects shouldBe listOf(Effect.AllowSite)
+        visit("www.instagram.com", SiteCategory.Social); expectBlocked("site:instagram.com", BlockReason.Banned)
+    }
 })
 
 

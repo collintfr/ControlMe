@@ -18,10 +18,12 @@ import android.view.inputmethod.InputMethodManager
 import app.controlme.core.AppCategory
 import app.controlme.core.AppFacts
 import app.controlme.core.AppSignal
+import app.controlme.core.Copy
 import app.controlme.core.Env
 import app.controlme.core.GuardPatterns
 import app.controlme.core.Helpers
 import app.controlme.core.InstalledApp
+import app.controlme.core.Sites
 import app.controlme.core.SystemApps
 import app.controlme.core.SystemJob
 import java.time.ZoneId
@@ -108,8 +110,9 @@ class AppCatalog(private val context: Context) {
         else -> null
     }
 
+    /** The name of an app, a website, or a category of websites. */
     fun label(pkg: String): String = labels.getOrPut(pkg) {
-        info(pkg)?.let { pm.getApplicationLabel(it).toString() } ?: pkg
+        if (Sites.isSite(pkg)) Copy.siteName(pkg) else info(pkg)?.let { pm.getApplicationLabel(it).toString() } ?: pkg
     }
 
     fun icon(pkg: String): Drawable? = runCatching { pm.getApplicationIcon(pkg) }.getOrNull()
@@ -144,7 +147,7 @@ class AppCatalog(private val context: Context) {
     }
 
     /** Only browsers open a link to any website. Other apps only open links to their own sites. */
-    private fun browsers(): Set<String> =
+    fun browsers(): Set<String> =
         activities(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/")).addCategory(Intent.CATEGORY_BROWSABLE))
 
     /** The jobs each app does for the phone now. */

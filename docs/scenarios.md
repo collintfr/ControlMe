@@ -86,3 +86,9 @@ You use a home screen app from the Play Store, and Tailscale. ControlMe sees wha
 
 ## 28. An emergency
 At 3:30 PM on Monday, YouTube's limit runs out. You need it, so you start an emergency from the block screen. YouTube opens again, and every other limit is off for 24 hours. At 11:00 PM Reddit opens, even though sleep lockdown is on. ControlMe still guards its own Settings page. Your 60 minutes on YouTube are recorded, but they don't count. On Tuesday the emergency is over. You can't start another one until you spend an app override to get it back.
+
+## 29. Reddit's app and website share one limit
+You put the Reddit app and reddit.com in one group with a 30-minute limit. You use the app for 20 minutes, then open old.reddit.com in Chrome. After 10 minutes there, ControlMe covers the page. Chrome stays open, and other websites still work. The Reddit app is blocked too. Your daily total counts each minute once.
+
+## 30. A blocked category with one website you allow
+You block social media websites. ControlMe covers instagram.com and linkedin.com. You need LinkedIn, so you add it to the websites to allow. That makes your rules looser, so it starts after 24 hours. Then LinkedIn opens, and Instagram stays covered.

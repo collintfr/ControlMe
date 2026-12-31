@@ -39,7 +39,7 @@ fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit, startByGroup
     var showAll by rememberSaveable { mutableStateOf(false) }
     var untracked by rememberSaveable { mutableStateOf(false) }
     val used = if (untracked) t.apps else t.trackedApps
-    val groups = remember(state.rules, used) { Summary.byGroup(state.rules, used) }
+    val groups = remember(state.rules, used) { Summary.byGroup(state.rules, used, t.siteUse) }
     val rows = if (byGroup) groups.size else used.size
     val shown = if (showAll) rows else minOf(rows, TOP_ROWS)
 
@@ -180,11 +180,12 @@ private fun AppUseRow(a: AppUse, go: (Route) -> Unit) {
     val context = LocalContext.current
     val label = remember(a.pkg) { context.catalog.label(a.pkg) }
     val sub = buildList {
+        if (a.isSite) add(Copy.WEBSITE)
         add(Copy.usedOfLimit(a.usedMs, a.limitMin))
         a.maxOpens?.let { add(Copy.openedOf(a.opens, it)) }
-        if (!a.counts) add(Copy.kindName(Group.NotCounted)) else if (a.limitMin == null && a.maxOpens == null) add(Copy.NO_LIMIT)
+        if (!a.counts && !a.isSite) add(Copy.kindName(Group.NotCounted)) else if (a.limitMin == null && a.maxOpens == null) add(Copy.NO_LIMIT)
     }.plus(listOfNotNull(a.emergencyMs.takeIf { it >= Time.MINUTE }?.let(Copy::inEmergency))).joinToString(" · ")
-    UseRow(label, sub, a.limitMin, a.usedMs, onClick = { go(Route.AppRules(a.pkg)) }) { AppIcon(a.pkg, 34.dp) }
+    UseRow(label, sub, a.limitMin, a.usedMs, onClick = { go(if (a.isSite) Route.Website(a.pkg) else Route.AppRules(a.pkg)) }) { AppIcon(a.pkg, 34.dp) }
 }
 
 @Composable

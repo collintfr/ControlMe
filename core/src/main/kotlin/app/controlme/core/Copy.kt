@@ -171,6 +171,7 @@ object Copy {
         else -> "You've opened $app $n times today."
     }
     const val STILL_WANT = "Do you still want to open it?"
+    fun usedToday(ms: Long) = "${duration(ms)} today"
     fun close(app: String) = "Close $app"
     fun openIn(app: String, sec: Int) = if (sec > 0) "Open $app in $sec seconds" else "Open $app"
 
@@ -187,7 +188,16 @@ object Copy {
         BlockReason.GroupLimit -> "You've used your ${allowed(limitMin)} on ${group ?: app}."
     }
 
-    fun blockBody(reason: BlockReason, opensAgainAt: Long?, zone: ZoneId): String {
+    /** The title for a block. [label] names an app or website. A category's limit names the category, but its block names the website. */
+    fun blockTitle(e: Effect.Block, limitMin: Int?, group: String?, label: (String) -> String): String {
+        val site = Sites.isSite(e.pkg)
+        if (site && e.reason == BlockReason.Banned) return "You blocked ${label(e.pkg)}."
+        val countsRule = e.reason == BlockReason.AppLimit || e.reason == BlockReason.OpensUsedUp
+        return blockTitle(e.reason, label(if (site && countsRule) e.rule else e.pkg), limitMin, group)
+    }
+
+    fun blockBody(reason: BlockReason, opensAgainAt: Long?, zone: ZoneId, site: Boolean = false): String {
+        if (site) siteBlockBody(reason)?.let { return it }
         val again = opensAgainAt?.let { clock(it, zone) }
         val tomorrow = again ?: hm(0)
         return when (reason) {
@@ -199,6 +209,13 @@ object Copy {
             BlockReason.DailyTotal -> "Apps that count toward your total are paused until $tomorrow. Essential and Not counted apps still open."
             BlockReason.GroupLimit -> "The apps in this group share one limit. They open again at $tomorrow."
         }
+    }
+
+    /** What's different for a website. Null if the words for apps fit. */
+    private fun siteBlockBody(reason: BlockReason): String? = when (reason) {
+        BlockReason.Banned -> "ControlMe covers it until you change its rules."
+        BlockReason.NeedsOverride -> "You chose to earn every visit to this website."
+        else -> null
     }
 
     const val NEED_MORE = "Need more time?"
@@ -259,6 +276,61 @@ object Copy {
     fun lockdownSoon(at: Long, zone: ZoneId) = "Sleep lockdown starts at ${clock(at, zone)}. Start winding down."
     fun lockdownStarted(endsAt: Long, zone: ZoneId) = "Sleep lockdown is on until ${clock(endsAt, zone)}. Only essential apps open."
 
+    // Websites
+    const val WEBSITES = "Websites"
+    const val WEBSITE = "Website"
+    const val YOUR_WEBSITES = "Your websites"
+    const val SITE_CATEGORIES = "Categories"
+    const val YOUR_BROWSERS = "Your browsers"
+    const val ADD_WEBSITE = "+ Add a website"
+    const val WEBSITE_ADDRESS = "Address, like reddit.com"
+    const val NOT_A_WEBSITE = "Enter a website's address, like reddit.com."
+    const val NO_WEBSITES = "No websites yet. Add one to set its rules."
+    const val SITES_NOTE = "ControlMe reads your browser's address bar to see which website is open. It keeps only the name of websites you set rules for. " +
+        "It can't see websites that open inside other apps."
+    fun siteCategory(c: SiteCategory) = when (c) {
+        SiteCategory.Adult -> "Adult websites"
+        SiteCategory.Social -> "Social media websites"
+        SiteCategory.Gambling -> "Gambling websites"
+    }
+    /** "site:reddit.com" -> "reddit.com". "sites:adult" -> "Adult websites". */
+    fun siteName(key: String) = Sites.category(key)?.let(::siteCategory) ?: key.removePrefix(Sites.SITE)
+    fun categoryHelp(c: SiteCategory) = when (c) {
+        SiteCategory.Adult -> "Covers about 311,000 websites."
+        SiteCategory.Social -> "Covers about 8,000 websites, like Reddit, Instagram, TikTok, and X. It doesn't include YouTube or Discord, so add those yourself."
+        SiteCategory.Gambling -> "Covers about 77,000 websites."
+    } + " The list comes from HaGeZi's DNS blocklists. ControlMe updates it each week."
+    fun siteHelp(site: String) = "These rules cover $site and everything under it, like www.$site."
+    const val SITE_TIME = "Time here is part of your browser's time, so your daily total counts it once."
+    const val SITE_NORMAL = "This has no rules."
+    const val SITE_CONTROLLED = "You choose when and how long it can be open."
+    const val SITE_BLOCKED = "ControlMe covers it every time you open it."
+    const val BLOCKED = "Blocked"
+    const val FOLLOW_GROUP = "Follow group"
+    const val FOLLOW_GROUP_HELP = "It follows its group's rules."
+    const val WAIT_EVERY_VISIT = "Wait before each visit"
+    const val EARN_EVERY_VISIT = "Earn every visit"
+    const val VISITS_PER_DAY = "Visits per day"
+    const val ALLOWED_WEBSITES = "Websites to allow"
+    const val ALLOWED_WEBSITES_HELP = "This category's rules leave these alone."
+    const val REMOVE_WEBSITE = "Remove this website"
+    fun pickGroup(name: String?) = name ?: "Not in a group. Pick one to share its rules and limit with your apps."
+    const val SITE_GROUP = "Group"
+    fun siteFollowsGroup(name: String) = "It follows $name's rules. Set its own rules below to replace them."
+    fun siteSummary(r: AppRules, plan: Boolean) = when (r.group) {
+        Group.Controlled -> rulesSummary(r, plan)
+        Group.Banned -> BLOCKED
+        else -> SITE_NORMAL
+    }
+    fun browserStatus(works: Boolean?) = when (works) {
+        true -> "Works"
+        false -> "ControlMe can't read this browser, so website rules don't work in it"
+        null -> "Not checked yet. Open a website in it once."
+    }
+    const val CANT_READ_BROWSER = "Website rules are off here"
+    fun cantReadBrowser(browser: String) = "ControlMe can't read the address bar in $browser, so your website rules don't work in it. Try another browser."
+    fun closeSite(hasBar: Boolean) = if (hasBar) "To leave, go back or enter another address." else "To leave, go back."
+
     // Emergency
     const val EMERGENCY_BUTTON = "Emergency"
     fun hours(n: Int) = if (n == 1) "1 hour" else "$n hours"
@@ -302,7 +374,7 @@ object Copy {
         is Edit.SetApp -> "${label(e.pkg)}: " + when (e.rules.group) {
             Group.Normal -> "remove rules"
             Group.Controlled -> "new rules"
-            Group.Banned -> "ban"
+            Group.Banned -> if (Sites.isSite(e.pkg)) "block" else "ban"
             Group.NotCounted -> "stop counting"
             Group.Essential -> "make essential"
         }
@@ -318,6 +390,7 @@ object Copy {
         is Edit.ResetAll -> "Reset ControlMe and start setup again"
         is Edit.SetFeed -> "${feedName(e.feed)}: " + feedSummary(e.rules, e.feed)
         is Edit.SetFeedTimer -> if (e.on) "Show the feed timer" else "Hide the feed timer"
+        is Edit.SetSiteExceptions -> "${siteCategory(e.category)}: new list of allowed websites"
         is Edit.SetEmergencyHours -> "Emergency length: ${hours(e.hours)}"
         is Edit.SetGuard -> if (e.on) "Guard ControlMe in Settings" else "Stop guarding ControlMe in Settings"
     }
