@@ -121,11 +121,14 @@ class ShellTest {
         val env = Env(ZoneOffset.UTC, "self", emptySet())
         val engine = Engine(StateStore(dir), { env }, CoroutineScope(SupervisorJob() + Dispatchers.Default))
         engine.send { Event.EditRules(Edit.SetDailyTotal(45), it) }
-        val deadline = System.currentTimeMillis() + 5_000
-        while (engine.state.value.rules.dailyTotalMin != 45 && System.currentTimeMillis() < deadline) Thread.sleep(20)
-        assertEquals(45, engine.state.value.rules.dailyTotalMin)
-        Thread.sleep(100)
-        assertEquals(45, StateStore(dir).load().rules.dailyTotalMin)
+        // The engine shows the change first, then saves it. A busy computer can take a while to do both.
+        fun waitFor45(minutes: () -> Int?) {
+            val deadline = System.currentTimeMillis() + 5_000
+            while (minutes() != 45 && System.currentTimeMillis() < deadline) Thread.sleep(20)
+            assertEquals(45, minutes())
+        }
+        waitFor45 { engine.state.value.rules.dailyTotalMin }
+        waitFor45 { StateStore(dir).load().rules.dailyTotalMin }
     }
 
     /** Written by a version before emergencies and websites. If it didn't load, you'd lose your rules. */
