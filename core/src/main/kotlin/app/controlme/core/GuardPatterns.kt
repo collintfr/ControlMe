@@ -20,6 +20,8 @@ object GuardPatterns {
     )
     val storePackages = setOf("com.android.vending")
 
+    private val storeButtons = setOf("install", "update", "open")
+
     /** Words on a Settings page that could turn ControlMe off. */
     val dangerWords = listOf(
         "force stop", "uninstall", "disable", "turn off",
@@ -40,23 +42,17 @@ object GuardPatterns {
      */
     fun classify(windowPkg: String, texts: List<String>, appName: String, bannedLabels: Map<String, String>, newLabels: Set<String> = emptySet()): Page? {
         val lower = texts.map { it.lowercase() }
-        val mentionsUs = lower.any { appName.lowercase() in it }
-        val danger = dangerWords.filter { w -> lower.any { w in it } }
-        val listWithNewApp = newLabels.any { it.lowercase() in lower } && danger.all { it in listWords }
-        if (windowPkg in settingsPackages && mentionsUs && danger.isNotEmpty() && !listWithNewApp) {
-            return Page.ControlMeSettings
-        }
-        if (windowPkg in installerPackages && mentionsUs && lower.any { "uninstall" in it }) {
-            return Page.ControlMeSettings
-        }
-        if (windowPkg in storePackages) {
-            val hasInstall = lower.any { it == "install" || it == "update" || it == "open" }
-            if (hasInstall) {
-                for ((label, pkg) in bannedLabels) {
-                    if (lower.any { it == label.lowercase() }) return Page.StoreListing(pkg)
-                }
+        fun mentions(words: String) = lower.any { words.lowercase() in it }
+        return when (windowPkg) {
+            in settingsPackages -> {
+                val danger = dangerWords.filter(::mentions)
+                val listWithNewApp = newLabels.any { it.lowercase() in lower } && danger.all { it in listWords }
+                Page.ControlMeSettings.takeIf { mentions(appName) && danger.isNotEmpty() && !listWithNewApp }
             }
+            in installerPackages -> Page.ControlMeSettings.takeIf { mentions(appName) && mentions("uninstall") }
+            in storePackages -> bannedLabels.entries.firstOrNull { it.key.lowercase() in lower }
+                ?.takeIf { storeButtons.any { it in lower } }?.let { Page.StoreListing(it.value) }
+            else -> null
         }
-        return null
     }
 }

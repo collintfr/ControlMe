@@ -4,30 +4,30 @@ import java.time.ZoneId
 
 object Usage {
     /** Adds the time from [from] to [to] for [pkg], split at each midnight. */
-    fun add(usage: Map<Int, Map<String, Long>>, pkg: String, from: Long, to: Long, zone: ZoneId): Map<Int, Map<String, Long>> {
+    tailrec fun add(usage: Map<Int, Map<String, Long>>, pkg: String, from: Long, to: Long, zone: ZoneId): Map<Int, Map<String, Long>> {
         if (to <= from) return usage
-        val out = usage.toMutableMap()
-        var t = from
-        while (t < to) {
-            val d = Time.day(t, zone)
-            val end = minOf(to, Time.startOfDay(d + 1, zone))
-            val dayMap = (out[d] ?: emptyMap()).toMutableMap()
-            dayMap[pkg] = (dayMap[pkg] ?: 0L) + (end - t)
-            out[d] = dayMap
-            t = end
-        }
-        return out
+        val day = Time.day(from, zone)
+        val end = minOf(to, Time.startOfDay(day + 1, zone))
+        val today = usage[day].orEmpty()
+        return add(usage + (day to today + (pkg to (today[pkg] ?: 0L) + end - from)), pkg, end, to, zone)
     }
+
+    /** Counts time in the app on screen up to [at]. Skips a gap so long that ControlMe wasn't watching. */
+    fun countSession(state: State, at: Long, zone: ZoneId): State {
+        val cur = state.session?.takeIf { at > it.countedUntil } ?: return state
+        val counted = state.copy(session = cur.copy(countedUntil = at))
+        if (at - cur.countedUntil > Core.MAX_GAP_MS) return counted
+        return counted.copy(usage = add(state.usage, cur.pkg, cur.countedUntil, at, zone))
+    }
+
+    fun addOpen(state: State, day: Int, pkg: String): Map<Int, Map<String, Int>> =
+        state.opens + (day to state.opens[day].orEmpty() + (pkg to opens(state, day, pkg) + 1))
 
     /** Whether time in [pkg] adds to your daily total. */
     fun counts(rules: Rules, env: Env, pkg: String): Boolean {
         if (pkg == env.self || pkg in env.alwaysAllowed) return false
         val r = rules.effective(pkg)
-        return when (r.group) {
-            Group.NotCounted, Group.Essential -> false
-            Group.Controlled -> r.countsTowardTotal
-            Group.Normal, Group.Banned -> true
-        }
+        return r.group.tracked && (r.group != Group.Controlled || r.countsTowardTotal)
     }
 
     fun appMs(state: State, day: Int, pkg: String): Long = state.usage[day]?.get(pkg) ?: 0L

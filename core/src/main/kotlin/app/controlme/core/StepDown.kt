@@ -121,12 +121,15 @@ object StepDown {
         return null
     }
 
+    /** Rounds up to 5 minutes. */
+    fun roundedUp(min: Int): Int = (min + 4) / 5 * 5
+
     /**
      * A plan from what you use now down to your goal: start at [currentMin] rounded up to 5 minutes,
      * drop 10% a week, and stop at [goalMin]. Steps happen on the same weekday as [today].
      */
     fun toward(currentMin: Int, goalMin: Int, today: Int): StepDownPlan = StepDownPlan(
-        startMin = maxOf(goalMin, (currentMin + 4) / 5 * 5),
+        startMin = maxOf(goalMin, roundedUp(currentMin)),
         startDay = today,
         amount = StepAmount.Percent(10),
         floorMin = goalMin,

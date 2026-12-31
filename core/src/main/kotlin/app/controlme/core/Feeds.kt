@@ -25,7 +25,10 @@ enum class Feed(val packages: List<String>, val hasStories: Boolean = false, val
 
 /** You can watch for [allowMin] minutes in every [everyMin] minutes. The interval starts when you start watching. */
 @Serializable
-data class FeedInterval(val allowMin: Int, val everyMin: Int)
+data class FeedInterval(val allowMin: Int, val everyMin: Int) {
+    val allowMs: Long get() = allowMin * Time.MINUTE
+    val everyMs: Long get() = everyMin * Time.MINUTE
+}
 
 /** Rules for one feed, or for all feeds together. */
 @Serializable
@@ -82,12 +85,11 @@ object Feeds {
         }
     }
 
-    /** Feed time laid out like app time, Stories included, so Trends can chart it. Keys come from [key]. */
-    fun asUsage(s: State): Map<Int, Map<String, Long>> =
-        s.usage.keys.associateWith { day -> (Feed.entries + null).associate { key(it) to usedMs(s, day, it, stories = true) } }
-
     /** The interval running at [at], or null if the last one is over. A clock set back keeps the old interval. */
     fun intervalAt(use: IntervalUse?, at: Long, lengthMs: Long): IntervalUse? = use?.takeIf { at < it.startedAt + lengthMs }
+
+    private fun intervalAt(s: State, target: Feed?, at: Long, interval: FeedInterval): IntervalUse? =
+        intervalAt(s.feedIntervals[key(target)], at, interval.everyMs)
 
     /** Adds watching from [from] to [to]. Time after an interval ends starts the next one. */
     fun addInterval(use: IntervalUse?, from: Long, to: Long, lengthMs: Long): IntervalUse? {
@@ -105,16 +107,14 @@ object Feeds {
         if (at <= cur.countedUntil) return s
         val counted = s.copy(feedSession = cur.copy(countedUntil = at))
         if (at - cur.countedUntil > Core.MAX_GAP_MS) return counted
-        val intervals = s.feedIntervals.toMutableMap()
-        for (target in listOf(cur.feed, null)) {
+        val intervals = listOf(cur.feed, null).mapNotNull { target ->
             val r = rules(s.rules, target)
-            val every = r.interval ?: continue
-            if (cur.story && !r.includeStories) continue
-            addInterval(intervals[key(target)], cur.countedUntil, at, every.everyMin * Time.MINUTE)?.let { intervals[key(target)] = it }
+            val interval = r.interval?.takeIf { !cur.story || r.includeStories } ?: return@mapNotNull null
+            addInterval(s.feedIntervals[key(target)], cur.countedUntil, at, interval.everyMs)?.let { key(target) to it }
         }
         return counted.copy(
             feedUse = Usage.add(s.feedUse, useKey(cur.feed, cur.story), cur.countedUntil, at, env.zone),
-            feedIntervals = intervals,
+            feedIntervals = s.feedIntervals + intervals,
         )
     }
 
@@ -134,17 +134,12 @@ object Feeds {
                 if (r.blockedTimes.any { Time.minuteOfDay(at, env.zone) in it }) {
                     add(FeedBlock(FeedBlockReason.BlockedTime, blockedTimeEnds(r, at, env), r))
                 }
-                r.dailyLimitMin?.let {
-                    if (usedMs(s, day, target, r.includeStories) >= it * Time.MINUTE) {
-                        add(FeedBlock(FeedBlockReason.DailyLimit, Time.startOfDay(day + 1, env.zone), r))
-                    }
+                if (r.dailyLimitMin != null && usedMs(s, day, target, r.includeStories) >= r.dailyLimitMin * Time.MINUTE) {
+                    add(FeedBlock(FeedBlockReason.DailyLimit, Time.startOfDay(day + 1, env.zone), r))
                 }
-                r.interval?.let {
-                    val length = it.everyMin * Time.MINUTE
-                    val use = intervalAt(s.feedIntervals[key(target)], at, length)
-                    if (use != null && use.usedMs >= it.allowMin * Time.MINUTE) {
-                        add(FeedBlock(FeedBlockReason.Interval, use.startedAt + length, r))
-                    }
+                val use = r.interval?.let { intervalAt(s, target, at, it) }
+                if (use != null && use.usedMs >= r.interval.allowMs) {
+                    add(FeedBlock(FeedBlockReason.Interval, use.startedAt + r.interval.everyMs, r))
                 }
             }
         }
@@ -155,8 +150,7 @@ object Feeds {
     private fun blockedTimeEnds(r: FeedRules, at: Long, env: Env): Long? {
         val now = Time.minuteOfDay(at, env.zone)
         val wait = (1 until Time.DAY_MINUTES).firstOrNull { w -> r.blockedTimes.none { (now + w) % Time.DAY_MINUTES in it } } ?: return null
-        val minute = now + wait
-        return Time.at(Time.day(at, env.zone) + minute / Time.DAY_MINUTES, minute % Time.DAY_MINUTES, env.zone)
+        return Time.at(Time.day(at, env.zone), now + wait, env.zone)
     }
 
     /** How long the feed can stay open before a limit could close it. Null if no limit is running. */
@@ -165,9 +159,7 @@ object Feeds {
         return applying(s.rules, feed, story, message).flatMap { (target, r) ->
             listOfNotNull(
                 r.dailyLimitMin?.let { it * Time.MINUTE - usedMs(s, day, target, r.includeStories) },
-                r.interval?.let {
-                    it.allowMin * Time.MINUTE - (intervalAt(s.feedIntervals[key(target)], at, it.everyMin * Time.MINUTE)?.usedMs ?: 0L)
-                },
+                r.interval?.let { it.allowMs - (intervalAt(s, target, at, it)?.usedMs ?: 0L) },
             )
         }.minOrNull()?.coerceAtLeast(0L)
     }
@@ -177,10 +169,9 @@ object Feeds {
         if (!s.rules.feedTimer) return null
         val day = Time.day(at, env.zone)
         val rules = applying(s.rules, feed, story, message)
-        rules.firstOrNull { it.second.interval != null }?.let { (target, r) ->
-            val length = r.interval!!.everyMin * Time.MINUTE
-            val use = intervalAt(s.feedIntervals[key(target)], at, length) ?: IntervalUse(at, 0L)
-            return FeedTimer(use.startedAt, use.usedMs, length)
+        rules.firstNotNullOfOrNull { (target, r) -> r.interval?.let { target to it } }?.let { (target, interval) ->
+            val use = intervalAt(s, target, at, interval) ?: IntervalUse(at, 0L)
+            return FeedTimer(use.startedAt, use.usedMs, interval.everyMs)
         }
         // Show the time that counts against your limit. With no limit, show all feeds.
         val (target, r) = rules.firstOrNull { it.second.dailyLimitMin != null } ?: (null to s.rules.allFeeds)
@@ -192,8 +183,7 @@ object Feeds {
         fun plain(r: FeedRules) = if (r.active) r else FeedRules(allowMessages = true)
         val x = plain(a)
         val y = plain(b)
-        val everyone = (0 until Time.DAY_MINUTES).toSet()
-        fun open(r: FeedRules) = everyone.filterTo(mutableSetOf()) { m -> r.blockedTimes.none { m in it } }
+        fun open(r: FeedRules) = Strictness.allMinutes - Strictness.minutesIn(r.blockedTimes)
         val limits = if (x.blocked || y.blocked) emptyList() else listOf(
             Strictness.limit(x.dailyLimitMin, y.dailyLimitMin),
             Strictness.limit(x.interval?.allowMin, y.interval?.allowMin),

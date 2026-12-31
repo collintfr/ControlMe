@@ -13,21 +13,22 @@ object Strictness {
     const val HORIZON_DAYS = 400
 
     fun combine(dirs: Iterable<Dir>): Dir {
-        var tighter = false
-        for (d in dirs) {
-            if (d == Dir.Looser) return Dir.Looser
-            if (d == Dir.Tighter) tighter = true
+        val seen = dirs.toSet()
+        return when {
+            Dir.Looser in seen -> Dir.Looser
+            Dir.Tighter in seen -> Dir.Tighter
+            else -> Dir.Same
         }
-        return if (tighter) Dir.Tighter else Dir.Same
     }
+
+    fun combine(vararg dirs: Dir): Dir = combine(dirs.asIterable())
 
     /** Lower is stricter. Null means no limit. */
     fun limit(a: Int?, b: Int?): Dir {
-        val x = a?.toLong() ?: Long.MAX_VALUE
-        val y = b?.toLong() ?: Long.MAX_VALUE
+        val change = compareValuesBy(b, a) { it?.toLong() ?: Long.MAX_VALUE }
         return when {
-            y < x -> Dir.Tighter
-            y > x -> Dir.Looser
+            change < 0 -> Dir.Tighter
+            change > 0 -> Dir.Looser
             else -> Dir.Same
         }
     }
@@ -55,12 +56,16 @@ object Strictness {
         return if (aMinusB.isEmpty) Dir.Tighter else Dir.Looser
     }
 
-    fun allowedMinutes(windows: List<TimeWindow>): Set<Int> =
-        if (windows.isEmpty()) (0 until Time.DAY_MINUTES).toSet()
-        else (0 until Time.DAY_MINUTES).filter { m -> windows.any { m in it } }.toSet()
+    val allMinutes: Set<Int> = (0 until Time.DAY_MINUTES).toSet()
 
-    /** Compares limits day by day over the horizon. Mixed results count as Looser. */
+    fun minutesIn(windows: List<TimeWindow>): Set<Int> = allMinutes.filterTo(mutableSetOf()) { m -> windows.any { m in it } }
+
+    fun allowedMinutes(windows: List<TimeWindow>): Set<Int> =
+        if (windows.isEmpty()) allMinutes else minutesIn(windows)
+
+    /** Compares limits, day by day over the horizon if there's a plan. Mixed results count as Looser. */
     fun series(a: StepDownPlan?, aFixed: Int?, b: StepDownPlan?, bFixed: Int?, today: Int, record: PlanRecord? = null): Dir {
+        if (a == null && b == null) return limit(aFixed, bFixed)
         val xs = a?.let { StepDown.limits(it, today, HORIZON_DAYS, record) }
         // Changing a plan clears its record. An unchanged plan keeps it.
         val ys = b?.let { StepDown.limits(it, today, HORIZON_DAYS, record.takeIf { a == b }) }
@@ -96,59 +101,50 @@ object Strictness {
         val y = normalized(rb)
         val pa = planFor(a, pkg)
         val pb = planFor(b, pkg)
-        val limitDir = if (pa == null && pb == null) limit(x.dailyLimitMin, y.dailyLimitMin)
-        else series(pa, x.dailyLimitMin, pb, y.dailyLimitMin, today, records[Limits.appKey(pkg)])
         // Sharing a limit with more apps is stricter. It only matters when there is a limit to share.
         val capped = listOf(x.dailyLimitMin, y.dailyLimitMin, x.maxOpensPerDay, y.maxOpensPerDay, pa, pb).any { it != null }
         val poolDir = if (capped) allowSet(b.pool(pkg) - ignore, a.pool(pkg) - ignore) else Dir.Same
         return combine(
-            listOf(
-                limitDir,
-                poolDir,
-                pause(pa, pb),
-                higher(x.breatherSec ?: 0, y.breatherSec ?: 0),
-                allowSet(allowedMinutes(x.allowedTimes), allowedMinutes(y.allowedTimes)),
-                limit(x.maxOpensPerDay, y.maxOpensPerDay),
-                flag(x.overrideEveryOpen, y.overrideEveryOpen),
-                limit(x.breakReminderMin, y.breakReminderMin),
-                flag(x.countsTowardTotal, y.countsTowardTotal),
-            ),
+            series(pa, x.dailyLimitMin, pb, y.dailyLimitMin, today, records[Limits.appKey(pkg)]),
+            poolDir,
+            pause(pa, pb),
+            higher(x.breatherSec ?: 0, y.breatherSec ?: 0),
+            allowSet(allowedMinutes(x.allowedTimes), allowedMinutes(y.allowedTimes)),
+            limit(x.maxOpensPerDay, y.maxOpensPerDay),
+            flag(x.overrideEveryOpen, y.overrideEveryOpen),
+            limit(x.breakReminderMin, y.breakReminderMin),
+            flag(x.countsTowardTotal, y.countsTowardTotal),
         )
     }
 
-    fun total(a: Rules, b: Rules, today: Int, records: Map<String, PlanRecord> = emptyMap()): Dir {
-        val pa = a.totalPlan
-        val pb = b.totalPlan
-        val lim = if (pa == null && pb == null) limit(a.dailyTotalMin, b.dailyTotalMin)
-        else series(pa, a.dailyTotalMin, pb, b.dailyTotalMin, today, records[Limits.TOTAL_KEY])
-        return combine(listOf(lim, pause(pa, pb)))
-    }
+    fun total(a: Rules, b: Rules, today: Int, records: Map<String, PlanRecord> = emptyMap()): Dir = combine(
+        series(a.totalPlan, a.dailyTotalMin, b.totalPlan, b.dailyTotalMin, today, records[Limits.TOTAL_KEY]),
+        pause(a.totalPlan, b.totalPlan),
+    )
 
     fun overrides(a: OverrideSettings, b: OverrideSettings): Dir = combine(
-        listOf(
-            limit(a.weeklyBudget, b.weeklyBudget),
-            limit(a.ruleBudget, b.ruleBudget),
-            allowSet(a.kinds, b.kinds),
-            higher(a.sliderRounds, b.sliderRounds),
-            higher(a.tapRounds, b.tapRounds),
-            higher(a.reasonWords, b.reasonWords),
-        ),
+        limit(a.weeklyBudget, b.weeklyBudget),
+        limit(a.ruleBudget, b.ruleBudget),
+        allowSet(a.kinds, b.kinds),
+        higher(a.sliderRounds, b.sliderRounds),
+        higher(a.tapRounds, b.tapRounds),
+        higher(a.reasonWords, b.reasonWords),
     )
 
     /** Compares every rule. Leaves out the rules for apps in [ignore], and those apps' share of a group's limit. */
     fun compare(a: Rules, b: Rules, today: Int, records: Map<String, PlanRecord> = emptyMap(), ignore: Set<String> = emptySet()): Dir = combine(
-        sequence {
+        buildList {
             val members = (a.groups.values + b.groups.values).flatMap { it.apps }
-            for (pkg in a.apps.keys + b.apps.keys + a.appPlans.keys + b.appPlans.keys + members - ignore) yield(app(a, b, pkg, today, records, ignore))
-            yield(total(a, b, today, records))
-            yield(blockBits(Lockdowns.weekCoverage(a.lockdown), Lockdowns.weekCoverage(b.lockdown)))
-            yield(overrides(a.overrides, b.overrides))
-            yield(limit(a.breakReminderMin, b.breakReminderMin))
-            yield(higher(a.loosenDelayMin, b.loosenDelayMin))
-            yield(flag(!a.grace, !b.grace))
-            yield(flag(a.guardSettings, b.guardSettings))
-            for (f in Feed.entries + null) yield(Feeds.compare(Feeds.rules(a, f), Feeds.rules(b, f)))
-        }.asIterable(),
+            for (pkg in a.apps.keys + b.apps.keys + a.appPlans.keys + b.appPlans.keys + members - ignore) add(app(a, b, pkg, today, records, ignore))
+            add(total(a, b, today, records))
+            add(blockBits(Lockdowns.weekCoverage(a.lockdown), Lockdowns.weekCoverage(b.lockdown)))
+            add(overrides(a.overrides, b.overrides))
+            add(limit(a.breakReminderMin, b.breakReminderMin))
+            add(higher(a.loosenDelayMin, b.loosenDelayMin))
+            add(flag(!a.grace, !b.grace))
+            add(flag(a.guardSettings, b.guardSettings))
+            for (f in Feed.entries + null) add(Feeds.compare(Feeds.rules(a, f), Feeds.rules(b, f)))
+        },
     )
 
     fun apply(r: Rules, e: Edit): Rules = when (e) {

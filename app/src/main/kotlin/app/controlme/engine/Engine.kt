@@ -1,6 +1,7 @@
 package app.controlme.engine
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import app.controlme.core.Core
 import app.controlme.core.Effect
 import app.controlme.core.Env
@@ -58,7 +59,7 @@ class Engine(
     fun send(make: (Long) -> Event) { inbox.trySend(make(now())) }
 
     /** Tests only: start from a prepared state. */
-    @androidx.annotation.VisibleForTesting
+    @VisibleForTesting
     fun replaceState(s: State) { _state.value = s; store.save(s) }
 
     fun refreshEnv() { env = envSource() }

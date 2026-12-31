@@ -176,6 +176,21 @@ class ClusterProps : FunSpec({
         }
     }
 
+    test("the apps treated as a kind are exactly the ones whose rules say so") {
+        checkAll(cfg, Gens.rules, Arb.enum<Group>()) { r, kind ->
+            val known = r.apps.keys + r.groups.values.flatMap { it.apps }
+            r.appsTreatedAs(kind) shouldBe known.filter { r.effective(it).group == kind }.toSet()
+        }
+    }
+
+    test("moving an app puts it in that group, and moving it to no group takes it out") {
+        checkAll(cfg, Gens.rules, Gens.pkg) { r, pkg ->
+            fun Rules.after(to: String?) = moveApp(pkg, to)?.let { Strictness.apply(this, it) } ?: this
+            for (id in r.groups.keys) r.after(id).groupOf(pkg)?.first shouldBe id
+            r.after(null).groupOf(pkg) shouldBe null
+        }
+    }
+
     test("an app goes where kindOf says") {
         checkAll(cfg, Arb.list(app, 0..30)) { apps ->
             val groups = Clusters.suggest(apps)

@@ -27,16 +27,28 @@ import app.controlme.core.Challenges
 import app.controlme.core.Copy
 import app.controlme.engine
 import app.controlme.ui.BigButton
+import app.controlme.ui.Gap
+import app.controlme.ui.Hint
 import app.controlme.ui.InfoNote
 import app.controlme.ui.theme.Palette
 
 @Composable
-fun ChallengeScreen(kind: ChallengeKind, what: String, onCancel: () -> Unit, onDone: () -> Unit) {
+fun ChallengeScreen(kind: ChallengeKind, question: String, onCancel: () -> Unit, onDone: () -> Unit) {
     val settings = LocalContext.current.engine.state.value.rules.overrides
     when (kind) {
-        ChallengeKind.Reason -> ReasonChallenge(what, settings.reasonWords, onCancel, onDone)
+        ChallengeKind.Reason -> ReasonChallenge(question, settings.reasonWords, onCancel, onDone)
         ChallengeKind.Slider -> SliderChallenge(settings.sliderRounds, onCancel, onDone)
         ChallengeKind.TapOrder -> TapChallenge(settings.tapRounds, onCancel, onDone)
+    }
+}
+
+/** The parts every challenge has: its name at the top, and Cancel at the bottom. */
+@Composable
+private fun ChallengeFrame(kind: ChallengeKind, onCancel: () -> Unit, align: Alignment.Horizontal = Alignment.Start, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxSize(), horizontalAlignment = align) {
+        Text(Copy.challengeName(kind), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 16.dp))
+        content()
+        BigButton(Copy.CANCEL, outlined = true, onClick = onCancel)
     }
 }
 
@@ -51,13 +63,12 @@ private object NoToolbar : TextToolbar {
 private const val PASTE_JUMP = 15
 
 @Composable
-private fun ReasonChallenge(what: String, needed: Int, onCancel: () -> Unit, onDone: () -> Unit) {
+private fun ReasonChallenge(question: String, needed: Int, onCancel: () -> Unit, onDone: () -> Unit) {
     var value by remember { mutableStateOf(TextFieldValue("")) }
     var pasted by remember { mutableStateOf(false) }
     val check = Challenges.checkReason(value.text, pasted, needed)
-    Column(Modifier.fillMaxSize()) {
-        Text(Copy.challengeName(ChallengeKind.Reason), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 16.dp))
-        Text(Copy.whyNeed(what), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 16.dp))
+    ChallengeFrame(ChallengeKind.Reason, onCancel) {
+        Text(question, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 16.dp))
         CompositionLocalProvider(LocalTextToolbar provides NoToolbar) {
             OutlinedTextField(
                 value = value,
@@ -74,15 +85,13 @@ private fun ReasonChallenge(what: String, needed: Int, onCancel: () -> Unit, onD
             Spacer(Modifier.width(12.dp))
             LinearProgressIndicator({ (check.counted.toFloat() / needed).coerceIn(0f, 1f) }, Modifier.weight(1f))
         }
-        Text(
+        Hint(
             check.problem?.takeIf { it != Challenges.ReasonProblem.TooShort }?.let(Copy::reasonProblem) ?: Copy.REASON_RULES,
-            style = MaterialTheme.typography.bodySmall, color = if (pasted) Palette.Bad else Palette.Muted,
-            modifier = Modifier.padding(vertical = 8.dp),
+            Modifier.padding(vertical = 8.dp), if (pasted) Palette.Bad else Palette.Muted,
         )
         if (pasted) TextButton({ value = TextFieldValue(""); pasted = false }) { Text(Copy.START_OVER) }
         BigButton(Copy.DONE, enabled = check.ok, onClick = onDone)
-        Spacer(Modifier.height(8.dp))
-        BigButton(Copy.CANCEL, outlined = true, onClick = onCancel)
+        Gap(8.dp)
     }
 }
 
@@ -104,16 +113,15 @@ private fun SliderChallenge(rounds: Int, onCancel: () -> Unit, onDone: () -> Uni
     var s by remember { mutableStateOf(Challenges.Slider(System.nanoTime(), rounds)) }
     var value by remember { mutableFloatStateOf(1f) }
     LaunchedEffect(s.finished) { if (s.finished) onDone() }
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(Copy.challengeName(ChallengeKind.Slider), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 16.dp))
-        Spacer(Modifier.height(32.dp))
+    ChallengeFrame(ChallengeKind.Slider, onCancel, Alignment.CenterHorizontally) {
+        Gap(32.dp)
         Text(Copy.round(minOf(s.done + 1, rounds), rounds), color = Palette.Muted)
-        Spacer(Modifier.height(8.dp))
+        Gap(8.dp)
         RoundDots(s.done, rounds)
-        Spacer(Modifier.height(40.dp))
+        Gap(40.dp)
         Text(Copy.STOP_ON, style = MaterialTheme.typography.titleMedium)
         Text("${s.target}", fontSize = 96.sp, fontWeight = FontWeight.ExtraBold, color = Palette.Accent)
-        Spacer(Modifier.height(24.dp))
+        Gap(24.dp)
         Text("${value.toInt()}", style = MaterialTheme.typography.titleLarge)
         Slider(
             value = value,
@@ -122,10 +130,9 @@ private fun SliderChallenge(rounds: Int, onCancel: () -> Unit, onDone: () -> Uni
             valueRange = 1f..100f,
             steps = 98,
         )
-        Spacer(Modifier.height(24.dp))
+        Gap(24.dp)
         InfoNote(Copy.letGo(s.target))
         Spacer(Modifier.weight(1f))
-        BigButton(Copy.CANCEL, outlined = true, onClick = onCancel)
     }
 }
 
@@ -133,8 +140,7 @@ private fun SliderChallenge(rounds: Int, onCancel: () -> Unit, onDone: () -> Uni
 private fun TapChallenge(rounds: Int, onCancel: () -> Unit, onDone: () -> Unit) {
     var t by remember { mutableStateOf(Challenges.TapOrder(System.nanoTime(), rounds)) }
     LaunchedEffect(t.finished) { if (t.finished) onDone() }
-    Column(Modifier.fillMaxSize()) {
-        Text(Copy.challengeName(ChallengeKind.TapOrder), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 16.dp))
+    ChallengeFrame(ChallengeKind.TapOrder, onCancel) {
         Row(Modifier.fillMaxWidth().padding(vertical = 24.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(Copy.round(minOf(t.round + 1, rounds), rounds), color = Palette.Muted, modifier = Modifier.weight(1f))
             Text(Copy.nextTap(t.next), style = MaterialTheme.typography.titleLarge, color = Palette.Accent)
@@ -150,9 +156,8 @@ private fun TapChallenge(rounds: Int, onCancel: () -> Unit, onDone: () -> Unit) 
                 ) { Text(if (done) "✓" else "$n", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = if (done) Palette.Ok else Palette.Text) }
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Gap(16.dp)
         InfoNote(Copy.TAP_RULES)
         Spacer(Modifier.weight(1f))
-        BigButton(Copy.CANCEL, outlined = true, onClick = onCancel)
     }
 }

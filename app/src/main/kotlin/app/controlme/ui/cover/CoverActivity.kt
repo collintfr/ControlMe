@@ -10,12 +10,16 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import app.controlme.core.CoreJson
+import app.controlme.core.Cover
+import app.controlme.engine.startNewTask
 import app.controlme.ui.theme.ControlMeTheme
 import app.controlme.ui.theme.Palette
 
 /** Shows the breather, block screens, the Settings guard, and override challenges, on top of everything. */
 class CoverActivity : ComponentActivity() {
-    private var request by mutableStateOf<CoverRequest?>(null)
+    private var request by mutableStateOf<Cover?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,15 +46,15 @@ class CoverActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         request = read(intent)
-        if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) shownAt = System.currentTimeMillis()
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) shownAt = System.currentTimeMillis()
     }
 
-    private fun read(i: Intent): CoverRequest? = i.getStringExtra(EXTRA)?.let { runCatching { CoverRequest.fromJson(it) }.getOrNull() }
+    private fun read(i: Intent): Cover? = i.getStringExtra(EXTRA)?.let { runCatching { CoreJson.decodeFromString<Cover>(it) }.getOrNull() }
 
     /** Close: go to the home screen, so the blocked app stays out of view. */
-    private fun leave(r: CoverRequest) {
-        if (r !is CoverRequest.Earn) {
-            startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    private fun leave(r: Cover) {
+        if (r !is Cover.Earn) {
+            startNewTask(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
         }
         finish()
     }
@@ -61,10 +65,10 @@ class CoverActivity : ComponentActivity() {
         /** When the cover last came on screen. EffectRunner checks it to see if Android let the cover show. */
         @Volatile var shownAt = 0L
 
-        fun show(context: Context, r: CoverRequest) {
+        fun show(context: Context, r: Cover) {
             context.startActivity(
                 Intent(context, CoverActivity::class.java)
-                    .putExtra(EXTRA, r.toJson())
+                    .putExtra(EXTRA, CoreJson.encodeToString<Cover>(r))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             )
         }

@@ -58,17 +58,24 @@ sealed interface OverrideTarget {
     @Serializable data class Pending(val id: Long) : OverrideTarget
 }
 
+/** What the cover screen can show. */
+@Serializable
+sealed interface Cover {
+    /** Start a challenge straight away, for example to end lockdown early or start a waiting change now. */
+    @Serializable data class Earn(val target: OverrideTarget, val what: String) : Cover
+}
+
 /** Something the shell must do. */
 sealed interface Effect {
-    data class Breather(val pkg: String, val seconds: Int, val opensToday: Int) : Effect
-    data class Block(
+    @Serializable data class Breather(val pkg: String, val seconds: Int, val opensToday: Int) : Effect, Cover
+    @Serializable data class Block(
         val pkg: String,
         val reason: BlockReason,
         val opensAgainAt: Long?,
         val overridesLeft: Int?,
         val canOverride: Boolean,
-    ) : Effect
-    data class Guard(val overridesLeft: Int?, val canOverride: Boolean) : Effect
+    ) : Effect, Cover
+    @Serializable data class Guard(val overridesLeft: Int?, val canOverride: Boolean) : Effect, Cover
     /** Close the feed, but leave the rest of the app open. */
     data class BlockFeed(val feed: Feed, val story: Boolean, val message: Boolean, val block: FeedBlock) : Effect
     /** Let the feed play, and ask again within [checkInMs]. */
@@ -116,16 +123,11 @@ object Core {
     val DELAY_CHOICES = listOf(15, 30, 60, 2 * 60, 4 * 60, 8 * 60, 12 * 60, 24 * 60)
 
     /** True while every change starts right away: before setup is done, and during the grace period. */
-    fun changesStartNow(state: State, at: Long): Boolean {
-        val done = state.setupDoneAt ?: return true
-        return state.rules.grace && at < done + SETUP_GRACE_MS
-    }
+    fun changesStartNow(state: State, at: Long): Boolean = state.setupDoneAt == null || graceEndsAt(state, at) != null
 
     /** When the grace period ends, if it's running now. */
-    fun graceEndsAt(state: State, at: Long): Long? {
-        val done = state.setupDoneAt ?: return null
-        return if (changesStartNow(state, at)) done + SETUP_GRACE_MS else null
-    }
+    fun graceEndsAt(state: State, at: Long): Long? =
+        state.setupDoneAt?.let { it + SETUP_GRACE_MS }?.takeIf { state.rules.grace && at < it }
 
     /** When the grace period for new app [pkg] ends, if it's running now. */
     fun newAppGraceEndsAt(state: State, pkg: String, at: Long): Long? =
@@ -190,31 +192,25 @@ object Core {
         // Once, after the update that split overrides into 2 banks: start both banks full.
         if (!s.hadBankReset) s = s.copy(hadBankReset = true, overridesUsed = 0, ruleOverridesUsed = 0)
         // Waiting rule changes whose time has come.
-        val due = s.pending.filter { it.effectiveAt <= at }.sortedBy { it.effectiveAt }
-        if (due.isNotEmpty()) {
-            s = due.fold(s) { acc, p -> applyNow(acc, p.edit) }.copy(pending = s.pending - due.toSet())
-        }
-        // Count time in the current app.
-        s.session?.let { cur ->
-            if (at > cur.countedUntil) {
-                val usage = if (at - cur.countedUntil <= MAX_GAP_MS) Usage.add(s.usage, cur.pkg, cur.countedUntil, at, env.zone) else s.usage
-                s = s.copy(usage = usage, session = cur.copy(countedUntil = at))
-            }
-        }
-        s = Feeds.count(env, s, at)
-        // Drop old data.
-        val oldest = today - KEEP_DAYS
-        if (s.usage.keys.any { it < oldest } || s.opens.keys.any { it < oldest }) {
-            s = s.copy(usage = s.usage.filterKeys { it >= oldest }, opens = s.opens.filterKeys { it >= oldest })
-        }
-        if (s.feedUse.keys.any { it < oldest }) s = s.copy(feedUse = s.feedUse.filterKeys { it >= oldest })
-        if (s.grants.any { it.until <= at }) s = s.copy(grants = s.grants.filter { it.until > at })
-        if (s.breatherPass.values.any { it < at }) s = s.copy(breatherPass = s.breatherPass.filterValues { it >= at })
-        s = Limits.settlePlans(s, env, today)
+        val (due, waiting) = s.pending.partition { it.effectiveAt <= at }
+        s = due.sortedBy { it.effectiveAt }.fold(s) { acc, p -> applyNow(acc, p.edit) }.copy(pending = waiting)
+        s = Feeds.count(env, Usage.countSession(s, at, env.zone), at)
+        s = Limits.settlePlans(dropOld(s, today, at), env, today)
         // Remember today's limit, so trends can show what it was.
         val limit = Limits.totalMin(s, today)
-        val limits = (if (limit == null) s.totalLimits - today else s.totalLimits + (today to limit)).filterKeys { it >= oldest }
-        return if (limits == s.totalLimits) s else s.copy(totalLimits = limits)
+        return s.copy(totalLimits = if (limit == null) s.totalLimits - today else s.totalLimits + (today to limit))
+    }
+
+    private fun dropOld(s: State, today: Int, at: Long): State {
+        fun <V> Map<Int, V>.recent() = filterKeys { it >= today - KEEP_DAYS }
+        return s.copy(
+            usage = s.usage.recent(),
+            opens = s.opens.recent(),
+            feedUse = s.feedUse.recent(),
+            totalLimits = s.totalLimits.recent(),
+            grants = s.grants.filter { it.until > at },
+            breatherPass = s.breatherPass.filterValues { it >= at },
+        )
     }
 
     private fun applyNow(s: State, edit: Edit): State {
@@ -265,15 +261,7 @@ object Core {
             s.copy(newApps = s.newApps - e.pkg, installs = if (e.pkg in s.installs) s.installs else s.installs + (e.pkg to 0L)),
         )
         is Event.NewAppsSorted -> Decision(s.copy(newApps = s.newApps.filterNot { it in e.pkgs }))
-        is Event.GuardedPage -> when (val p = e.page) {
-            Page.ControlMeSettings ->
-                if (s.rules.guardSettings && !Gate.hasGrant(s, GrantTarget.Settings, e.at)) {
-                    Decision(s, listOf(Effect.Guard(overridesLeft(s, env, e.at, Bank.Rules), canOverride(s, env, e.at, Bank.Rules))))
-                } else Decision(s)
-            is Page.StoreListing ->
-                if (s.rules.effective(p.pkg).group == Group.Banned) Decision(s, listOf(blockEffect(env, s, p.pkg, BlockReason.Banned, e.at)))
-                else Decision(s)
-        }
+        is Event.GuardedPage -> Decision(s, listOfNotNull(guard(env, s, e.page, e.at)))
         is Event.BreatherDone -> Decision(
             s.copy(breatherPass = s.breatherPass + (e.pkg to e.at + PASS_MS)),
             listOf(Effect.Launch(e.pkg)),
@@ -286,14 +274,22 @@ object Core {
         is Event.SetupFinished -> Decision(if (s.setupDoneAt == null) s.copy(setupDoneAt = e.at) else s, listOf(Effect.RefreshWidget))
     }
 
+    private fun guard(env: Env, s: State, page: Page, at: Long): Effect? = when (page) {
+        Page.ControlMeSettings -> Effect.Guard(overridesLeft(s, env, at, Bank.Rules), canOverride(s, env, at, Bank.Rules))
+            .takeIf { s.rules.guardSettings && !Gate.hasGrant(s, GrantTarget.Settings, at) }
+        is Page.StoreListing -> blockEffect(env, s, page.pkg, BlockReason.Banned, at)
+            .takeIf { s.rules.effective(page.pkg).group == Group.Banned }
+    }
+
     private fun feedSeen(env: Env, s: State, e: Event.FeedSeen): Decision {
         val feed = e.feed ?: return Decision(s.copy(feedSession = null))
         val block = Feeds.check(env, s, feed, e.story, e.message, e.at)
         if (block != null) return Decision(s.copy(feedSession = null), listOf(Effect.BlockFeed(feed, e.story, e.message, block)))
-        val left = Feeds.leftMs(env, s, feed, e.story, e.message, e.at)
+        val checkIn = minOf(Feeds.leftMs(env, s, feed, e.story, e.message, e.at) ?: FEED_CHECK_MS, FEED_CHECK_MS)
+        val timer = Feeds.timer(env, s, feed, e.story, e.message, e.at)
         return Decision(
             s.copy(feedSession = FeedSession(feed, e.story, e.message, e.at)),
-            listOf(Effect.AllowFeed(feed, e.story, e.message, minOf(left ?: FEED_CHECK_MS, FEED_CHECK_MS), Feeds.timer(env, s, feed, e.story, e.message, e.at))),
+            listOf(Effect.AllowFeed(feed, e.story, e.message, checkIn, timer)),
         )
     }
 
@@ -313,30 +309,22 @@ object Core {
             }
         }
         val lastApp = cur?.let { LastApp(it.pkg, at) } ?: s.lastApp?.copy(helper = null)
-        val returning = s.lastApp?.let { it.pkg == pkg && at - it.leftAt <= GRACE_MS } == true
-        val newOpen = !returning
+        val newOpen = s.lastApp?.let { it.pkg == pkg && at - it.leftAt <= GRACE_MS } != true
+        val day = Time.day(at, env.zone)
         val left = s.copy(session = null, lastApp = lastApp)
         return when (val v = Gate.check(env, s, pkg, at, newOpen)) {
             Verdict.Allow -> {
                 val tracked = pkg != env.self && pkg !in env.alwaysAllowed
-                val day = Time.day(at, env.zone)
-                val opens = if (newOpen && tracked) {
-                    val m = s.opens[day].orEmpty()
-                    s.opens + (day to m + (pkg to (m[pkg] ?: 0) + 1))
-                } else s.opens
                 Decision(
                     left.copy(
                         session = if (tracked) Session(pkg, at, at) else null,
-                        opens = opens,
+                        opens = if (newOpen && tracked) Usage.addOpen(s, day, pkg) else s.opens,
                         breatherPass = if (newOpen) s.breatherPass - pkg else s.breatherPass,
                     ),
                     listOf(Effect.RefreshWidget),
                 )
             }
-            is Verdict.Breather -> Decision(
-                left,
-                listOf(Effect.Breather(pkg, v.seconds, Usage.opens(s, Time.day(at, env.zone), pkg))),
-            )
+            is Verdict.Breather -> Decision(left, listOf(Effect.Breather(pkg, v.seconds, Usage.opens(s, day, pkg))))
             is Verdict.Block -> Decision(left, listOf(blockEffect(env, s, pkg, v.reason, at)))
         }
     }
@@ -349,8 +337,7 @@ object Core {
             // Never cover Android's own screens. ControlMe checks again when you go back to the app.
             if (helper in env.alwaysAllowed) return null
         }
-        val v = Gate.check(env, s, cur.pkg, at, newOpen = false)
-        return if (v is Verdict.Block) blockEffect(env, s, cur.pkg, v.reason, at) else null
+        return (Gate.check(env, s, cur.pkg, at, newOpen = false) as? Verdict.Block)?.let { blockEffect(env, s, cur.pkg, it.reason, at) }
     }
 
     private fun tick(env: Env, s0: State, at: Long): Decision {
@@ -363,34 +350,32 @@ object Core {
                 s = s.copy(announcedLockdownFor = w.startsAt)
             }
         }
-        val remind = lock.remindBeforeMin
-        if (remind != null) {
-            Lockdowns.next(lock, at, env.zone)?.let { w ->
-                if (w.startsAt - at <= remind * Time.MINUTE && s.remindedLockdownFor != w.startsAt) {
-                    fx += Effect.LockdownSoon(w.startsAt)
-                    s = s.copy(remindedLockdownFor = w.startsAt)
-                }
+        Lockdowns.next(lock, at, env.zone)?.let { w ->
+            val remind = lock.remindBeforeMin
+            if (remind != null && w.startsAt - at <= remind * Time.MINUTE && s.remindedLockdownFor != w.startsAt) {
+                fx += Effect.LockdownSoon(w.startsAt)
+                s = s.copy(remindedLockdownFor = w.startsAt)
             }
         }
         s.session?.let { cur ->
-            when (val block = blockNow(env, s, cur, at)) {
-                is Effect.Block -> {
-                    fx += block
-                    s = s.copy(session = null, lastApp = null)
-                }
-                null -> {
-                    val r = s.rules.effective(cur.pkg)
-                    val every = (if (r.group == Group.Controlled) r.breakReminderMin else null)
-                        ?: if (Usage.counts(s.rules, env, cur.pkg)) s.rules.breakReminderMin else null
-                    if (every != null && every > 0 && at - (cur.lastReminderAt ?: cur.startedAt) >= every * Time.MINUTE) {
-                        fx += Effect.BreakReminder(cur.pkg, ((at - cur.startedAt) / Time.MINUTE).toInt())
-                        s = s.copy(session = cur.copy(lastReminderAt = at))
-                    }
-                }
+            val block = blockNow(env, s, cur, at)
+            val every = breakEvery(env, s.rules, cur.pkg)
+            if (block != null) {
+                fx += block
+                s = s.copy(session = null, lastApp = null)
+            } else if (every != null && at - (cur.lastReminderAt ?: cur.startedAt) >= every * Time.MINUTE) {
+                fx += Effect.BreakReminder(cur.pkg, ((at - cur.startedAt) / Time.MINUTE).toInt())
+                s = s.copy(session = cur.copy(lastReminderAt = at))
             }
         }
         fx += Effect.RefreshWidget
         return Decision(s, fx)
+    }
+
+    /** Minutes between break reminders for [pkg]: its own rule, or else the one for every app that counts. */
+    private fun breakEvery(env: Env, rules: Rules, pkg: String): Int? {
+        val own = rules.effective(pkg).takeIf { it.group == Group.Controlled }?.breakReminderMin
+        return (own ?: rules.breakReminderMin.takeIf { Usage.counts(rules, env, pkg) })?.takeIf { it > 0 }
     }
 
     private fun override(env: Env, s0: State, e: Event.OverrideEarned): Decision {
@@ -401,17 +386,16 @@ object Core {
             Bank.Rules -> s0.copy(ruleOverridesUsed = s0.ruleOverridesUsed + 1)
         }
         val until = e.at + e.minutes.coerceIn(1, 24 * 60) * Time.MINUTE
+        fun grant(target: GrantTarget, vararg effects: Effect, end: Long = until) =
+            Decision(s.copy(grants = s.grants + Grant(target, end)), effects.toList())
         return when (val t = e.target) {
-            is OverrideTarget.App -> Decision(
-                s.copy(grants = s.grants + Grant(GrantTarget.App(t.pkg), until)),
-                listOf(Effect.Launch(t.pkg), Effect.RefreshWidget),
-            )
+            is OverrideTarget.App -> grant(GrantTarget.App(t.pkg), Effect.Launch(t.pkg), Effect.RefreshWidget)
             OverrideTarget.Lockdown -> {
-                val end = Lockdowns.current(s.rules.lockdown, e.at, env.zone)?.endsAt ?: e.at
-                Decision(s.copy(grants = s.grants + Grant(GrantTarget.Lockdown, minOf(until, end))), listOf(Effect.RefreshWidget))
+                val lockdownEnd = Lockdowns.current(s.rules.lockdown, e.at, env.zone)?.endsAt ?: e.at
+                grant(GrantTarget.Lockdown, Effect.RefreshWidget, end = minOf(until, lockdownEnd))
             }
-            OverrideTarget.Settings -> Decision(s.copy(grants = s.grants + Grant(GrantTarget.Settings, until)))
-            is OverrideTarget.FeedPart -> Decision(s.copy(grants = s.grants + Grant(GrantTarget.FeedPart(t.feed), until)))
+            OverrideTarget.Settings -> grant(GrantTarget.Settings)
+            is OverrideTarget.FeedPart -> grant(GrantTarget.FeedPart(t.feed))
             is OverrideTarget.Pending -> {
                 val p = s.pending.firstOrNull { it.id == t.id } ?: return Decision(s0)
                 Decision(applyNow(s, p.edit).copy(pending = s.pending - p), listOf(Effect.RefreshWidget))

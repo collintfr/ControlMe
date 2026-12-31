@@ -1,20 +1,21 @@
 package app.controlme.core
 
-import java.util.SplittableRandom
+import kotlin.random.Random
 
 /** Override challenges. All pure: randomness comes from a seed the shell passes in. */
 object Challenges {
     // ---- Slider: stop the slider on a number from 1 to 100 ----
 
     data class Slider(val seed: Long, val rounds: Int, val done: Int = 0, val attempt: Int = 0) {
-        val target: Int get() = SplittableRandom(seed * 31 + attempt).nextInt(1, 101)
+        val target: Int get() = Random(seed * 31 + attempt).nextInt(1, 101)
         val finished: Boolean get() = done >= rounds
 
         /** You let go at [value]. A hit moves to the next round; a miss gives a new number. */
-        fun release(value: Int): Slider =
-            if (finished) this
-            else if (value == target) copy(done = done + 1, attempt = attempt + 1)
-            else copy(attempt = attempt + 1)
+        fun release(value: Int): Slider = when {
+            finished -> this
+            value == target -> copy(done = done + 1, attempt = attempt + 1)
+            else -> copy(attempt = attempt + 1)
+        }
     }
 
     // ---- Tap order: tap 1 to 25 in order ----
@@ -25,16 +26,7 @@ object Challenges {
         val finished: Boolean get() = round >= rounds
 
         /** Numbers 1..25 in grid order. The layout changes each round. */
-        val layout: List<Int>
-            get() {
-                val rnd = SplittableRandom(seed * 17 + round)
-                val xs = (1..TILES).toMutableList()
-                for (i in xs.indices.reversed()) {
-                    val j = rnd.nextInt(i + 1)
-                    xs[i] = xs[j].also { xs[j] = xs[i] }
-                }
-                return xs
-            }
+        val layout: List<Int> get() = (1..TILES).shuffled(Random(seed * 17 + round))
 
         /** A right tap moves on. A wrong tap starts this round over. */
         fun tap(n: Int): TapOrder = when {
@@ -53,6 +45,9 @@ object Challenges {
         val ok: Boolean get() = problem == null
     }
 
+    /** Longer words don't count. */
+    private const val MAX_WORD_LETTERS = 25
+
     /** Each word counts at most this many times. */
     const val MAX_REPEATS = 5
 
@@ -63,21 +58,15 @@ object Challenges {
 
     fun words(text: String): List<String> = wordRegex.findAll(text.lowercase()).map { it.value.trim('\'') }.filter { it.isNotEmpty() }.toList()
 
-    /** Counts words, ignoring repeats past [MAX_REPEATS] and words longer than 25 letters. */
+    /** Counts words, ignoring repeats past [MAX_REPEATS] and words longer than [MAX_WORD_LETTERS]. */
     fun checkReason(text: String, pasted: Boolean, needed: Int = 150): ReasonCheck {
         val ws = words(text)
-        val seen = HashMap<String, Int>()
-        var counted = 0
-        for (w in ws) {
-            if (w.length > 25) continue
-            val c = (seen[w] ?: 0) + 1
-            seen[w] = c
-            if (c <= MAX_REPEATS) counted++
-        }
+        val timesUsed = ws.filter { it.length <= MAX_WORD_LETTERS }.groupingBy { it }.eachCount()
+        val counted = timesUsed.values.sumOf { minOf(it, MAX_REPEATS) }
         val problem = when {
             pasted -> ReasonProblem.Pasted
             counted < needed -> ReasonProblem.TooShort
-            seen.size < ws.size * MIN_UNIQUE_SHARE -> ReasonProblem.Repetitive
+            timesUsed.size < ws.size * MIN_UNIQUE_SHARE -> ReasonProblem.Repetitive
             else -> null
         }
         return ReasonCheck(ws.size, counted, needed, problem)

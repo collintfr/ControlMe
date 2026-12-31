@@ -1,6 +1,7 @@
 package app.controlme.core
 
 import java.time.ZoneId
+import java.util.BitSet
 
 /** A single lockdown window in real time. */
 data class LockdownWindow(val startsAt: Long, val endsAt: Long) {
@@ -8,24 +9,19 @@ data class LockdownWindow(val startsAt: Long, val endsAt: Long) {
 }
 
 object Lockdowns {
+    private fun windows(l: Lockdown, days: IntRange, zone: ZoneId): Sequence<LockdownWindow> =
+        if (l.enabled) days.asSequence().filter { Time.dow(it) in l.days }.map { windowOn(l, it, zone) } else emptySequence()
+
     /** The window you're in at [at], or null. Looks at windows that started today or yesterday. */
     fun current(l: Lockdown, at: Long, zone: ZoneId): LockdownWindow? {
-        if (!l.enabled) return null
         val today = Time.day(at, zone)
-        return (today - 1..today).asSequence()
-            .filter { Time.dow(it) in l.days }
-            .map { windowOn(l, it, zone) }
-            .firstOrNull { at in it }
+        return windows(l, today - 1..today, zone).firstOrNull { at in it }
     }
 
     /** The next window that starts after [at], within a week. */
     fun next(l: Lockdown, at: Long, zone: ZoneId): LockdownWindow? {
-        if (!l.enabled) return null
         val today = Time.day(at, zone)
-        return (today..today + 7).asSequence()
-            .filter { Time.dow(it) in l.days }
-            .map { windowOn(l, it, zone) }
-            .firstOrNull { it.startsAt > at }
+        return windows(l, today..today + 7, zone).firstOrNull { it.startsAt > at }
     }
 
     fun windowOn(l: Lockdown, day: Int, zone: ZoneId): LockdownWindow {
@@ -35,8 +31,8 @@ object Lockdowns {
     }
 
     /** Minutes of the week (Monday 00:00 = 0) covered by lockdown. Used to compare schedules. */
-    fun weekCoverage(l: Lockdown): java.util.BitSet {
-        val bits = java.util.BitSet(7 * Time.DAY_MINUTES)
+    fun weekCoverage(l: Lockdown): BitSet {
+        val bits = BitSet(7 * Time.DAY_MINUTES)
         if (!l.enabled) return bits
         for (d in l.days) {
             val base = (d - 1) * Time.DAY_MINUTES + l.window.start

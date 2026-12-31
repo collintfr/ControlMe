@@ -36,43 +36,36 @@ object Gate {
             if (r.allowedTimes.isNotEmpty() && r.allowedTimes.none { Time.minuteOfDay(at, env.zone) in it }) {
                 return Verdict.Block(BlockReason.OutsideAllowedTimes)
             }
-            val maxOpens = r.maxOpensPerDay
-            if (newOpen && maxOpens != null && Usage.poolOpens(state, day, pkg) >= maxOpens) {
+            if (newOpen && r.maxOpensPerDay != null && Usage.poolOpens(state, day, pkg) >= r.maxOpensPerDay) {
                 return Verdict.Block(BlockReason.OpensUsedUp)
             }
             if (newOpen && r.overrideEveryOpen) return Verdict.Block(BlockReason.NeedsOverride)
         }
-        Limits.appMin(state, day, pkg)?.let { lim ->
-            if (Usage.poolMs(state, day, pkg) >= lim * Time.MINUTE) {
-                return Verdict.Block(if (state.rules.pool(pkg).size > 1) BlockReason.GroupLimit else BlockReason.AppLimit)
-            }
+        if (isUsedUp(Limits.appMin(state, day, pkg)) { Usage.poolMs(state, day, pkg) }) {
+            return Verdict.Block(if (state.rules.pool(pkg).size > 1) BlockReason.GroupLimit else BlockReason.AppLimit)
         }
-        if (Usage.counts(state.rules, env, pkg)) {
-            Limits.totalMin(state, day)?.let { lim ->
-                if (Usage.totalMs(state, env, day) >= lim * Time.MINUTE) return Verdict.Block(BlockReason.DailyTotal)
-            }
+        if (Usage.counts(state.rules, env, pkg) && isUsedUp(Limits.totalMin(state, day)) { Usage.totalMs(state, env, day) }) {
+            return Verdict.Block(BlockReason.DailyTotal)
         }
-        val wait = r.breatherSec
-        if (newOpen && r.group == Group.Controlled && wait != null && wait > 0 &&
-            (state.breatherPass[pkg] ?: Long.MIN_VALUE) < at
-        ) return Verdict.Breather(wait)
-        return Verdict.Allow
+        val wait = r.breatherSec?.takeIf { r.group == Group.Controlled && it > 0 }
+        val hasPass = state.breatherPass[pkg]?.let { at <= it } == true
+        return if (newOpen && wait != null && !hasPass) Verdict.Breather(wait) else Verdict.Allow
     }
+
+    private inline fun isUsedUp(limitMin: Int?, usedMs: () -> Long) = limitMin != null && usedMs() >= limitMin * Time.MINUTE
 
     /** When the block lifts by itself, if it does. */
     fun opensAgainAt(env: Env, state: State, pkg: String, reason: BlockReason, at: Long): Long? {
         val zone = env.zone
-        val tomorrow = Time.startOfDay(Time.day(at, zone) + 1, zone)
+        val today = Time.day(at, zone)
         return when (reason) {
-            BlockReason.Banned -> null
+            BlockReason.Banned, BlockReason.NeedsOverride -> null
             BlockReason.Lockdown -> Lockdowns.current(state.rules.lockdown, at, zone)?.endsAt
             BlockReason.OutsideAllowedTimes -> {
                 val windows = state.rules.effective(pkg).allowedTimes
-                val today = Time.day(at, zone)
                 (today..today + 1).flatMap { d -> windows.map { Time.at(d, it.start, zone) } }.filter { it > at }.minOrNull()
             }
-            BlockReason.NeedsOverride -> null
-            BlockReason.OpensUsedUp, BlockReason.AppLimit, BlockReason.DailyTotal, BlockReason.GroupLimit -> tomorrow
+            BlockReason.OpensUsedUp, BlockReason.AppLimit, BlockReason.DailyTotal, BlockReason.GroupLimit -> Time.startOfDay(today + 1, zone)
         }
     }
 }

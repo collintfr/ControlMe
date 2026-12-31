@@ -182,7 +182,7 @@ class Scenarios : FunSpec({
     story("9. Updates: a newer release is offered, and a private repo shows 'can't check' without breaking") {
         val body = javaClass.getResource("/release-sample.json")!!.readText()
         val d = Updates.decide("0.1.0", Fetch.Ok(body)).shouldBeInstanceOf<UpdateDecision.Available>()
-        d.version shouldBe SemVer(0, 1, 1)
+        d.version shouldBe "0.1.1"
         d.shaUrl shouldBe "https://github.com/collintfr/controlme/releases/download/v0.1.1/controlme-0.1.1.apk.sha256"
         Updates.decide("0.1.1", Fetch.Ok(body)) shouldBe UpdateDecision.UpToDate
         Updates.decide("0.1.0", Fetch.NotFound) shouldBe UpdateDecision.CantCheck

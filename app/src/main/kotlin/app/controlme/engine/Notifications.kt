@@ -1,9 +1,5 @@
 package app.controlme.engine
 
-import app.controlme.core.Copy
-import app.controlme.ui.theme.Palette
-import androidx.compose.ui.graphics.toArgb
-
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -11,75 +7,70 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import app.controlme.R
+import app.controlme.core.Copy
 import app.controlme.ui.MainActivity
+import app.controlme.ui.theme.Palette
+
+/** The kinds of notifications you can turn off in Android's settings. Android remembers them by [id]. */
+enum class Channel(val id: String, val title: String, val help: String, val importance: Int) {
+    Reminders("reminders", Copy.REMINDERS, Copy.BREAK_REMINDERS_AND_SLEEP_LOCKDOWN, NotificationManager.IMPORTANCE_DEFAULT),
+    Alerts("alerts", Copy.ALERTS, Copy.BANNED_APPS_YOU_INSTALLED_AND, NotificationManager.IMPORTANCE_HIGH),
+    Updates("updates", Copy.UPDATES, Copy.NEW_VERSIONS_OF_CONTROLME, NotificationManager.IMPORTANCE_LOW),
+}
+
+/** Every notification ControlMe shows. A new one replaces the last one of the same kind. */
+enum class Notice(val id: Int, val channel: Channel) {
+    Break(10, Channel.Reminders),
+    Lockdown(11, Channel.Reminders),
+    BannedApp(12, Channel.Alerts),
+    Update(13, Channel.Updates),
+    Overrides(14, Channel.Alerts),
+    NewApps(15, Channel.Reminders),
+    Blocked(16, Channel.Alerts),
+}
 
 object Notifications {
-    const val REMINDERS = "reminders"
-    const val ALERTS = "alerts"
-    const val UPDATES = "updates"
-
-    fun createChannels(context: Context) {
-        val nm = context.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannels(
-            listOf(
-                NotificationChannel(REMINDERS, Copy.REMINDERS, NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    description = Copy.BREAK_REMINDERS_AND_SLEEP_LOCKDOWN
-                },
-                NotificationChannel(ALERTS, Copy.ALERTS, NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = Copy.BANNED_APPS_YOU_INSTALLED_AND
-                },
-                NotificationChannel(UPDATES, Copy.UPDATES, NotificationManager.IMPORTANCE_LOW).apply {
-                    description = Copy.NEW_VERSIONS_OF_CONTROLME
-                },
-            ),
-        )
-    }
-
-    private fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(
-        context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        PendingIntent.FLAG_IMMUTABLE,
+    fun createChannels(context: Context) = context.getSystemService(NotificationManager::class.java).createNotificationChannels(
+        Channel.entries.map { NotificationChannel(it.id, it.title, it.importance).apply { description = it.help } },
     )
 
-    fun show(context: Context, id: Int, channel: String, title: String, text: String, tap: PendingIntent? = null) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val n = NotificationCompat.Builder(context, channel)
+    fun allowed(context: Context) =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    fun show(context: Context, notice: Notice, title: String, text: String, tap: PendingIntent = openApp(context)) {
+        if (!allowed(context)) return
+        val n = NotificationCompat.Builder(context, notice.channel.id)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(Palette.Accent.toArgb())
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setContentIntent(tap ?: openApp(context))
+            .setContentIntent(tap)
             .setAutoCancel(true)
             .build()
-        NotificationManagerCompat.from(context).notify(id, n)
+        NotificationManagerCompat.from(context).notify(notice.id, n)
     }
 
-    fun cancel(context: Context, id: Int) = NotificationManagerCompat.from(context).cancel(id)
+    fun cancel(context: Context, notice: Notice) = NotificationManagerCompat.from(context).cancel(notice.id)
+
+    private fun openApp(context: Context) =
+        tap(context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     /** Opens ControlMe on the screen that sorts new apps. */
-    fun sortNewAppsIntent(context: Context): PendingIntent = PendingIntent.getActivity(
+    fun sortNewApps(context: Context) = tap(
         context, 1,
         Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_SORT_NEW, true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    fun uninstallIntent(context: Context, pkg: String): PendingIntent = PendingIntent.getActivity(
-        context, pkg.hashCode(),
-        Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        PendingIntent.FLAG_IMMUTABLE,
-    )
+    fun uninstall(context: Context, pkg: String) = tap(context, pkg.hashCode(), uninstallIntent(pkg))
 
-    const val ID_BREAK = 10
-    const val ID_LOCKDOWN = 11
-    const val ID_BANNED = 12
-    const val ID_UPDATE = 13
-    const val ID_OVERRIDES = 14
-    const val ID_NEW_APPS = 15
-    const val ID_BLOCKED = 16
+    private fun tap(context: Context, code: Int, intent: Intent, flags: Int = 0): PendingIntent =
+        PendingIntent.getActivity(context, code, intent, PendingIntent.FLAG_IMMUTABLE or flags)
 }

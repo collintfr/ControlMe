@@ -1,5 +1,7 @@
 package app.controlme.core
 
+import kotlin.math.abs
+
 /** Use on one day, or a day's average for one week. [usedMs] is null when ControlMe has no record. */
 data class UsePoint(val day: Int, val usedMs: Long?, val limitMin: Int?)
 
@@ -46,11 +48,7 @@ object Trends {
             val start = Time.weekStart(today) - 7 * back
             val days = fullDays(s, start..start + 6, today)
             val limits = if (pkg == null) days.mapNotNull { s.totalLimits[it] } else emptyList()
-            UsePoint(
-                start,
-                if (days.isEmpty()) null else average(s, env, days, pkg),
-                if (limits.isEmpty()) null else limits.sum() / limits.size,
-            )
+            UsePoint(start, days.ifEmpty { null }?.let { average(s, env, it, pkg) }, limits.ifEmpty { null }?.let { it.sum() / it.size })
         }
 
     private fun lastWeek(today: Int) = today - 7..today - 1
@@ -67,7 +65,7 @@ object Trends {
         return pkgs.filter { Usage.counts(s.rules, env, it) }.mapNotNull { pkg ->
             val c = compare(s, env, today, pkg)
             if (c.nowMs == null || c.beforeMs == null) null else AppChange(pkg, c.nowMs, c.beforeMs)
-        }.filter { kotlin.math.abs(it.changeMs) >= LEAST_CHANGE_MS }
-            .sortedWith(compareByDescending<AppChange> { kotlin.math.abs(it.changeMs) }.thenBy { it.pkg })
+        }.filter { abs(it.changeMs) >= LEAST_CHANGE_MS }
+            .sortedWith(compareByDescending<AppChange> { abs(it.changeMs) }.thenBy { it.pkg })
     }
 }

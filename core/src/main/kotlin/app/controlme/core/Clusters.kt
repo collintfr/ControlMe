@@ -148,6 +148,7 @@ object Clusters {
     // but only if it has at least MIN_SCORE and beats every other group. Otherwise it stays out of every group.
 
     const val MIN_SCORE = 2
+    private const val WORD_POINTS = 2
 
     private val SIGNALS: Map<AppSignal, Pair<Kind, Int>> = mapOf(
         AppSignal.PlaysMedia to (MUSIC to 3),
@@ -214,18 +215,11 @@ object Clusters {
 
     /** Points for each group, from every clue ControlMe has about [app]. */
     fun scores(app: InstalledApp): Map<Kind, Int> {
-        val out = mutableMapOf<Kind, Int>()
-        fun add(k: Kind, n: Int) { out[k] = (out[k] ?: 0) + n }
-        app.signals.forEach { sig -> SIGNALS[sig]?.let { (k, n) -> add(k, n) } }
-        app.category?.let { c -> CATEGORIES[c]?.let { (k, n) -> add(k, n) } }
         // Skip the first part of the package name, like "com" or "org".
-        val pkgWords = words(app.pkg.substringAfter('.'))
-        val nameWords = words(app.label)
-        for ((k, ws) in WORDS) {
-            if (nameWords.any { it in ws }) add(k, 2)
-            if (pkgWords.any { it in ws }) add(k, 2)
-        }
-        return out
+        val names = listOf(words(app.label), words(app.pkg.substringAfter('.')))
+        val fromNames = WORDS.flatMap { (kind, clues) -> names.filter { it.any(clues::contains) }.map { kind to WORD_POINTS } }
+        val clues = app.signals.mapNotNull(SIGNALS::get) + listOfNotNull(app.category?.let(CATEGORIES::get)) + fromNames
+        return clues.groupBy({ (kind, _) -> kind }, { (_, points) -> points }).mapValues { it.value.sum() }
     }
 
     /** The suggested group for one app, or null to leave it out of every group. Known apps always win. */
@@ -240,8 +234,8 @@ object Clusters {
     /** A limit a bit under what you use now: 80% of your daily average, rounded down to 5 minutes, at least 15m. */
     fun suggestedLimit(avgMsPerDay: Long?, fallback: Int): Int {
         if (avgMsPerDay == null || avgMsPerDay <= 0) return fallback
-        val min = (avgMsPerDay / Time.MINUTE * 8 / 10).toInt()
-        return maxOf(15, min / 5 * 5)
+        val target = (avgMsPerDay / Time.MINUTE * 8 / 10).toInt()
+        return maxOf(15, target / 5 * 5)
     }
 
     /**
@@ -252,13 +246,10 @@ object Clusters {
         val byKind = apps.distinctBy { it.pkg }.groupBy { kindOf(it) }
         return buildMap {
             for (kind in KINDS) {
-                val members = byKind[kind].orEmpty().map { it.pkg }.toSet()
-                if (members.isEmpty()) continue
-                val rules = kind.defaultLimitMin?.let { d ->
-                    val avg = if (avgMsPerDay.isEmpty()) null else members.sumOf { avgMsPerDay[it] ?: 0L }
-                    kind.rules.copy(dailyLimitMin = suggestedLimit(avg, d))
-                } ?: kind.rules
-                put(kind.id, AppGroup(kind.name, members, rules, GroupMode.Shared))
+                val members = byKind[kind] ?: continue
+                val group = AppGroup(kind.name, members.map { it.pkg }.toSet(), kind.rules, GroupMode.Shared)
+                val limit = kind.defaultLimitMin?.let { suggestedLimit(groupAvgMs(group, avgMsPerDay), it) }
+                put(kind.id, group.copy(rules = kind.rules.copy(dailyLimitMin = limit)))
             }
         }
     }
@@ -267,5 +258,5 @@ object Clusters {
     fun groupAvgMs(group: AppGroup, avgMsPerDay: Map<String, Long>): Long = group.apps.sumOf { avgMsPerDay[it] ?: 0L }
 
     /** A new id for a group you add, not used by [existing]. */
-    fun newId(existing: Set<String>): String = generateSequence(1) { it + 1 }.map { "custom$it" }.first { it !in existing }
+    fun newId(existing: Set<String>): String = generateSequence(1, Int::inc).map { "custom$it" }.first { it !in existing }
 }
