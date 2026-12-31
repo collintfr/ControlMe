@@ -71,3 +71,9 @@ You get 1 app override and 2 rule overrides a week. On Monday you use your app o
 
 ## 23. New app grace
 On Friday at 7:00 PM you install Notes and give it a 10-minute limit. On Saturday at 6:00 PM you make it essential. That starts right away, because Notes is new. You also raise YouTube's limit, but that waits, because YouTube isn't new. At 7:00 PM the 24 hours are over, and looser changes to Notes wait too.
+
+## 24. Swiping a block away
+YouTube has a 30-minute limit, and you use it up. ControlMe blocks YouTube. You swipe the block away and go back to YouTube. ControlMe blocks it again within a second, every time, until you leave YouTube.
+
+## 25. Typing past a limit
+Reddit has a 30-minute limit. After 25 minutes, you tap a text box and the keyboard opens. The clock keeps running while you type. 5 minutes later, ControlMe blocks Reddit, even though the keyboard is still open.

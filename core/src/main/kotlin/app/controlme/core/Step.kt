@@ -9,8 +9,12 @@ sealed interface Event {
     /** An app came to the front. */
     data class Foreground(val pkg: String, override val at: Long) : Event
 
-    /** Sent about every 30 seconds while the screen is on. */
-    data class Tick(override val at: Long) : Event
+    /**
+     * Sent about every 30 seconds while the screen is on, and more often while a block is up.
+     * [front] is the app that's really on screen, if the shell could tell. If ControlMe lost track of the app,
+     * for example because you swiped a block away, this puts it right.
+     */
+    data class Tick(override val at: Long, val front: String? = null) : Event
     data class ScreenOff(override val at: Long) : Event
     /** A new app was installed. [launchable] is true if it has a home screen icon. */
     data class PackageAdded(val pkg: String, override val at: Long, val launchable: Boolean = true) : Event
@@ -241,7 +245,12 @@ object Core {
 
     private fun handle(env: Env, s: State, e: Event): Decision = when (e) {
         is Event.Foreground -> foreground(env, s, e.pkg, e.at)
-        is Event.Tick -> tick(env, s, e.at)
+        is Event.Tick -> if (e.front == null || e.front == s.session?.onScreen) tick(env, s, e.at) else {
+            // ControlMe lost track of the app in front. Catch up first, so a blocked app is blocked again.
+            val caughtUp = foreground(env, s, e.front, e.at)
+            val rest = tick(env, caughtUp.state, e.at)
+            Decision(rest.state, (caughtUp.effects + rest.effects).distinct())
+        }
         is Event.ScreenOff -> Decision(
             s.copy(session = null, feedSession = null, lastApp = s.session?.let { LastApp(it.pkg, e.at, it.helper) } ?: s.lastApp),
             listOf(Effect.RefreshWidget),
@@ -297,7 +306,7 @@ object Core {
         // Opening another app ends the feed, even if the notice that it's gone hasn't come yet.
         val s = if (s0.feedSession != null && pkg !in s0.feedSession.feed.packages) s0.copy(feedSession = null) else s0
         val cur = s.session
-        if (cur != null && pkg == (cur.helper ?: cur.pkg)) return tick(env, s, at)
+        if (cur != null && pkg == cur.onScreen) return tick(env, s, at)
         // Back from a helper, like a file picker. This isn't a new open.
         if (cur?.pkg == pkg) return tick(env, s.copy(session = cur.copy(helper = null)), at)
         if (Helpers.canHelp(env, s, pkg, at)) {

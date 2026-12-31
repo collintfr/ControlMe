@@ -132,7 +132,7 @@ class AppCatalog(private val context: Context) {
 
     /** Apps whose time counts on the app that opened them. */
     private fun helpers(): Set<String> =
-        browsers() + systemScreens() + Helpers.fileApps + GuardPatterns.settingsPackages + GuardPatterns.installerPackages
+        browsers() + systemScreens() + keyboards() + Helpers.fileApps + GuardPatterns.settingsPackages + GuardPatterns.installerPackages
 
     /** Only browsers open a link to any website. Other apps only open links to their own sites. */
     private fun browsers(): Set<String> =

@@ -14,7 +14,9 @@ object Gens {
     /** One of Android's own screens: never blocked, and its time counts on the app that opened it. */
     val PICKER = "picker"
     val BROWSER = "chrome"
-    val env = Env(UTC, SELF, setOf(LAUNCHER, PICKER), helpers = setOf(BROWSER, PICKER))
+    /** A keyboard opens on top of an app, and the app stays the one you're using. */
+    val KEYBOARD = "keyboard"
+    val env = Env(UTC, SELF, setOf(LAUNCHER, PICKER, KEYBOARD), helpers = setOf(BROWSER, PICKER, KEYBOARD))
 
     val pkgs = listOf("yt", "reddit", "insta", "maps", "msg", "tiktok", "chrome")
     val pkg: Arb<String> = Arb.element(pkgs)
@@ -159,9 +161,9 @@ object Gens {
 
     /** An event without a time; the stream generator adds increasing times. */
     private val eventAt: Arb<(Long) -> Event> = Arb.choice(
-        Arb.element(pkgs + LAUNCHER + SELF + PICKER).map { p -> { t: Long -> Event.Foreground(p, t) } },
+        Arb.element(pkgs + LAUNCHER + SELF + PICKER + KEYBOARD).map { p -> { t: Long -> Event.Foreground(p, t) } },
         Arb.constant { t: Long -> Event.Tick(t) },
-        Arb.constant { t: Long -> Event.Tick(t) },
+        Arb.element(pkgs + LAUNCHER + SELF).map { p -> { t: Long -> Event.Tick(t, p) } },
         Arb.constant { t: Long -> Event.ScreenOff(t) },
         Arb.bind(pkg, Arb.boolean()) { p, l -> { t: Long -> Event.PackageAdded(p, t, l) } },
         pkg.map { p -> { t: Long -> Event.PackageRemoved(p, t) } },

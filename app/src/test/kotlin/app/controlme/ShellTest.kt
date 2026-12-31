@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import app.controlme.core.*
 import app.controlme.engine.Engine
 import app.controlme.engine.StateStore
+import app.controlme.service.ShieldTarget
 import app.controlme.service.WindowMapper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +32,31 @@ class ShellTest {
         assertNull(WindowMapper.foreground(t, "com.kbd", "Keyboard", setOf("com.kbd")))
         assertNull(WindowMapper.foreground(t, "com.reddit", "android.widget.Toast\$TN", emptySet()))
         assertNull(WindowMapper.foreground(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, "com.reddit", null, emptySet()))
+    }
+
+    @Test fun theAppInFrontIsNeverTheKeyboardOrTheShade() {
+        fun w(pkg: String, active: Boolean = false) = WindowMapper.AppWindow(pkg, active)
+        val kbd = setOf("com.kbd")
+        assertEquals("com.reddit", WindowMapper.front(listOf(w("com.kbd", true), w("com.reddit")), kbd))
+        assertEquals("com.reddit", WindowMapper.front(listOf(w("com.android.systemui", true), w("com.reddit")), kbd))
+        // In split screen, it's the app you're using.
+        assertEquals("com.reddit", WindowMapper.front(listOf(w("com.maps"), w("com.reddit", true)), kbd))
+        assertEquals("com.android.systemui", WindowMapper.front(listOf(w("com.android.systemui")), kbd))
+        assertNull(WindowMapper.front(emptyList(), kbd))
+    }
+
+    @Test fun theShieldStaysUntilYouLeaveOrTheAppMayOpen() {
+        val t = ShieldTarget("com.yt", first = "launcher", since = 0L)
+        // The app is still coming to the front.
+        assertEquals(false, t.seen("launcher").isOver("launcher", null, 100))
+        val open = t.seen("com.yt")
+        assertEquals(false, open.isOver("com.yt", null, 60_000))
+        assertEquals(false, open.isOver(null, null, 60_000))
+        assertEquals(true, open.isOver("launcher", null, 60_000))
+        assertEquals(true, open.isOver("com.yt", "com.yt", 60_000))
+        // A banned app's store page is blocked, but the store is the app in front.
+        val store = ShieldTarget("com.tiktok", first = "com.android.vending", since = 0L).seen("com.android.vending")
+        assertEquals(false, store.isOver("com.android.vending", "com.android.vending", 60_000))
     }
 
     /** The picker often has no icon, so ControlMe must ask Android for it by what it does. */

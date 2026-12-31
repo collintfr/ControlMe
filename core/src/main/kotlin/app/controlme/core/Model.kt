@@ -290,7 +290,10 @@ data class Session(
     val lastReminderAt: Long? = null,
     /** The app on screen, if [pkg] opened it to finish a job, like a file picker. Its time counts on [pkg]. */
     val helper: String? = null,
-)
+) {
+    /** The app you see: the helper, if one is open. */
+    val onScreen: String get() = helper ?: pkg
+}
 
 @Serializable
 data class LastApp(

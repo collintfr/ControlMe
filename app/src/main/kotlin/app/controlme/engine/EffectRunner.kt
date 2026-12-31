@@ -42,21 +42,25 @@ class EffectRunner(private val context: Context, private val engine: Engine, pri
         }
     }
 
+    private fun shield(c: Cover) = GuardService.instance?.shield(c) == true
+
     private fun notify(notice: Notice, title: String, text: String) = Notifications.show(context, notice, title, text)
 
     private fun run(e: Effect) {
         val zone = engine.env.zone
         when (e) {
-            is Effect.Breather -> cover(e)
-            // Show the cover on top of the app. Don't press Home first: after Home, Android blocks
+            is Effect.Breather -> if (!shield(e)) cover(e)
+            // If the shield can't show, use the cover. Don't press Home first: after Home, Android blocks
             // new screens for a few seconds, so the cover often wouldn't show.
-            is Effect.Block -> cover(e) {
+            is Effect.Block -> if (!shield(e)) cover(e) {
                 blockTitle(e) to Copy.blockBody(e.reason, e.opensAgainAt, zone)
             }
             is Effect.BlockFeed -> GuardService.instance?.blockFeed(e, Copy.feedBlockTitle(e.feed, e.story), Copy.feedBlockBody(e.block, zone))
             is Effect.AllowFeed -> GuardService.instance?.allowFeed(e)
             is Effect.Guard -> cover(e) { Copy.GUARD_FALLBACK_TITLE to Copy.GUARD_FALLBACK_BODY }
-            is Effect.Launch -> context.packageManager.getLaunchIntentForPackage(e.pkg)?.let(context::startNewTask)
+            is Effect.Launch -> if (GuardService.instance?.resume(e.pkg) != true) {
+                context.packageManager.getLaunchIntentForPackage(e.pkg)?.let(context::startNewTask)
+            }
             is Effect.BreakReminder -> notify(Notice.Break, Copy.TIME_FOR_A_BREAK, Copy.breakReminder(catalog.label(e.pkg), e.minutes))
             is Effect.LockdownSoon -> notify(Notice.Lockdown, Copy.SLEEP_LOCKDOWN_SOON, Copy.lockdownSoon(e.startsAt, zone))
             Effect.ClearLockdownNotice -> Notifications.cancel(context, Notice.Lockdown)

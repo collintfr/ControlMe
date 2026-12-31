@@ -1,6 +1,7 @@
 package app.controlme.service
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -8,11 +9,13 @@ import android.content.IntentFilter
 import android.os.PowerManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import app.controlme.R
 import app.controlme.catalog
 import app.controlme.core.Core
+import app.controlme.core.Cover
 import app.controlme.core.Effect
 import app.controlme.core.Event
 import app.controlme.core.Feed
@@ -47,15 +50,18 @@ class GuardService : AccessibilityService() {
     private var lastPageAt = 0L
     private var feeds: ScreenWatcher? = null
     private var lastToastAt = 0L
+    private val shield by lazy { Shield(this) }
+    private var settling: Job? = null
+    private var watchingShield: Job? = null
 
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             when (i.action) {
-                Intent.ACTION_SCREEN_OFF -> { engine.send { Event.ScreenOff(it) }; feeds?.leave(); stopTicker() }
+                Intent.ACTION_SCREEN_OFF -> { engine.send { Event.ScreenOff(it) }; feeds?.leave(); stopTicker(); shield.hide() }
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                    keyboards = catalog.keyboards()
                     startTicker()
-                    rootInActiveWindow?.packageName?.toString()?.takeIf { it !in WindowMapper.overlays }
-                        ?.let { pkg -> engine.send { Event.Foreground(pkg, it) } }
+                    look()
                 }
             }
         }
@@ -100,16 +106,52 @@ class GuardService : AccessibilityService() {
         if (ticker?.isActive == true) return
         ticker = scope.launch {
             while (isActive) {
-                engine.send { Event.Tick(it) }
+                look()
                 delay(TICK_MS)
             }
         }
     }
 
+    /** The app that's really in front. Events can miss a change, but the list of windows can't. */
+    private fun front(): String? {
+        // An app behind the lock screen isn't in use.
+        if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) return null
+        val apps = windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && !it.isInPictureInPictureMode }
+        return WindowMapper.front(
+            apps.mapNotNull { w -> w.root?.packageName?.let { WindowMapper.AppWindow(it.toString(), w.isActive || w.isFocused) } }, keyboards,
+        )
+    }
+
+    /** Tells the core which app is in front, and takes the shield down if it's not needed. */
+    private fun look() {
+        val front = front()
+        shield.follow(front, engine.state.value.session?.pkg)
+        engine.send { Event.Tick(it, front) }
+    }
+
+    /** Looks again a moment after windows change. If you swiped back to a blocked app, this catches it. */
+    private fun lookSoon() {
+        settling?.cancel()
+        settling = scope.launch { delay(SETTLE_MS); look() }
+    }
+
+    /** Covers a blocked app, or one that makes you wait. Returns false if the shield can't show. */
+    fun shield(c: Cover): Boolean {
+        if (!shield.show(c, front())) return false
+        if (watchingShield?.isActive != true) watchingShield = scope.launch {
+            while (shield.up) { delay(SHIELD_CHECK_MS); look() }
+        }
+        return true
+    }
+
     private fun stopTicker() { ticker?.cancel(); ticker = null }
+
+    /** If [pkg] is already in front, picks up right where you were. Returns false if it still has to be opened. */
+    fun resume(pkg: String): Boolean = (front() == pkg).also { if (it) look() }
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         watchFeeds(e)
+        if (e.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) lookSoon()
         val pkg = e.packageName?.toString() ?: return
         WindowMapper.foreground(e.eventType, pkg, e.className?.toString(), keyboards)?.let { p ->
             engine.send { Event.Foreground(p, it) }
@@ -182,6 +224,7 @@ class GuardService : AccessibilityService() {
     override fun onDestroy() {
         instance = null
         feeds?.stop()
+        shield.hide()
         runCatching { unregisterReceiver(screen) }
         runCatching { unregisterReceiver(packages) }
         scope.cancel()
@@ -190,6 +233,8 @@ class GuardService : AccessibilityService() {
 
     companion object {
         private const val TICK_MS = 30_000L
+        private const val SETTLE_MS = 200L
+        private const val SHIELD_CHECK_MS = 700L
         private const val TOAST_GAP_MS = 4_000L
         private const val MAX_NODES = 400
 

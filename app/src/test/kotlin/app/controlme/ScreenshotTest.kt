@@ -231,6 +231,9 @@ class ScreenshotTest {
     @Test fun timesUp() = shot("05-times-up") {
         CoverScreen(Effect.Block("com.android.chrome", BlockReason.DailyTotal, ctx.engine.time() + 3 * Time.HOUR, 2, true), {}, {})
     }
+    @Test fun shield() = shot("05b-shield") {
+        app.controlme.ui.cover.ShieldScreen(Effect.Block("com.reddit.frontpage", BlockReason.AppLimit, ctx.engine.time() + 3 * Time.HOUR, 2, true)) {}
+    }
     @Test fun reason() = shot("06-reason") { Box(Modifier.padding(24.dp)) { ChallengeScreen(ChallengeKind.Reason, Copy.whyNeed(OverrideTarget.App(YT), "YouTube"), {}, {}) } }
     @Test fun slider() = shot("07-slider") { Box(Modifier.padding(24.dp)) { ChallengeScreen(ChallengeKind.Slider, "YouTube", {}, {}) } }
     @Test fun tap() = shot("08-tap") { Box(Modifier.padding(24.dp)) { ChallengeScreen(ChallengeKind.TapOrder, "YouTube", {}, {}) } }

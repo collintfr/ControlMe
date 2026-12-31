@@ -47,17 +47,14 @@ fun CoverScreen(request: Cover, onLeave: () -> Unit, onFinish: () -> Unit) {
         onFinish()
     }
 
-    Box(
-        Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Palette.Glow, Palette.Bg), radius = 1400f))
-            .systemBarsPadding().padding(24.dp),
-    ) {
+    CoverFrame {
         when (val s = stage) {
             Stage.Main -> when (request) {
                 is Effect.Breather -> BreatherScreen(request, onLeave) {
                     engine.send { Event.BreatherDone(request.pkg, it) }
                     onFinish()
                 }
-                is Effect.Block -> BlockScreen(request, onLeave, earn)
+                is Effect.Block -> BlockScreen(request, onLeave, earn = earn)
                 is Effect.Guard -> GuardScreen(request, onLeave, earn)
                 is Cover.Earn -> ChallengePicker(request.target, request.what, onLeave, earn)
             }
@@ -70,6 +67,25 @@ fun CoverScreen(request: Cover, onLeave: () -> Unit, onFinish: () -> Unit) {
         }
     }
 }
+
+/** What the shield shows over a blocked app. Challenges open in [CoverActivity], because they need a keyboard. */
+@Composable
+fun ShieldScreen(c: Cover, onClose: () -> Unit) {
+    val context = LocalContext.current
+    CoverFrame {
+        when (c) {
+            is Effect.Breather -> BreatherScreen(c, onClose) { context.engine.send { Event.BreatherDone(c.pkg, it) } }
+            is Effect.Block -> BlockScreen(c, onClose, onMore = { CoverActivity.show(context, it) })
+            else -> {}
+        }
+    }
+}
+
+@Composable
+private fun CoverFrame(content: @Composable BoxScope.() -> Unit) = Box(
+    Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Palette.Glow, Palette.Bg), radius = 1400f)).systemBarsPadding().padding(24.dp),
+    content = content,
+)
 
 @Composable
 private fun BreatherScreen(r: Effect.Breather, onClose: () -> Unit, onOpen: () -> Unit) {
@@ -102,7 +118,7 @@ private fun BreatherScreen(r: Effect.Breather, onClose: () -> Unit, onOpen: () -
 }
 
 @Composable
-private fun BlockScreen(r: Effect.Block, onClose: () -> Unit, earn: Earn) {
+private fun BlockScreen(r: Effect.Block, onClose: () -> Unit, onMore: ((Cover) -> Unit)? = null, earn: Earn = { _, _, _ -> }) {
     val context = LocalContext.current
     val engine = context.engine
     val name = remember(r.pkg) { context.catalog.label(r.pkg) }
@@ -118,6 +134,10 @@ private fun BlockScreen(r: Effect.Block, onClose: () -> Unit, earn: Earn) {
         if (r.reason == BlockReason.Banned) {
             Gap()
             BigButton(Copy.UNINSTALL, outlined = true) { context.startActivity(uninstallIntent(r.pkg)) }
+        } else if (onMore != null) {
+            Gap()
+            BigButton(Copy.EARN, enabled = r.canOverride, outlined = true) { onMore(r) }
+            Text(Copy.overridesLeftLine(r.overridesLeft, Bank.Apps), color = Palette.Dim, modifier = Modifier.padding(top = 16.dp))
         } else {
             HorizontalDivider(color = Palette.Line, modifier = Modifier.padding(vertical = 24.dp))
             val target = if (r.reason == BlockReason.Lockdown) OverrideTarget.Lockdown else OverrideTarget.App(r.pkg)

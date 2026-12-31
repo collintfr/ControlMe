@@ -13,7 +13,7 @@ import java.time.ZoneId
  * events the Android shell sends, then checks what ControlMe decided.
  */
 class Story(val zone: ZoneId = ZoneId.of("America/Chicago")) {
-    val env = Env(zone, SELF, setOf(LAUNCHER, PICKER), helpers = setOf(PICKER, FIREFOX))
+    val env = Env(zone, SELF, setOf(LAUNCHER, PICKER, KEYBOARD), helpers = setOf(PICKER, KEYBOARD, FIREFOX))
     /** Stories start after setup, so looser changes wait. Call [freshInstall] to start before setup. */
     var state = State(setupDoneAt = 0L)
     var now: Long = Time.at(WEEK0, 8 * 60, zone)
@@ -80,6 +80,9 @@ class Story(val zone: ZoneId = ZoneId.of("America/Chicago")) {
         effects = fx
     }
 
+    /** The phone looks at the screen and finds [pkg] in front, without any event about it. */
+    fun look(pkg: String) { effects = send(Event.Tick(now, pkg)) }
+
     /** Lets time pass with the screen off. */
     fun wait(minutes: Int) { now += minutes * Time.MINUTE }
     fun waitSeconds(seconds: Int) { now += seconds * 1000L }
@@ -127,6 +130,7 @@ const val MAPS = "com.google.android.apps.maps"
 const val CHROME = "com.android.chrome"
 /** Android's file picker. It's also named "Files", but it isn't Files by Google. */
 const val PICKER = "com.google.android.documentsui"
+const val KEYBOARD = "com.example.keyboard"
 const val READER = "com.example.rss"
 const val FIREFOX = "org.mozilla.firefox"
 const val NOTES = "com.example.notes"

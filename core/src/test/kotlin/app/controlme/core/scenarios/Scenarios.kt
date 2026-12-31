@@ -434,6 +434,21 @@ class Scenarios : FunSpec({
         at("Sat 19:00"); edit(Edit.SetApp(NOTES, AppRules(Group.Essential)))
         state.rules.effective(NOTES).group shouldBe Group.Controlled
     }
+
+    story("24. Swiping a block away: the block comes back while the app is in front") {
+        rules(Rules(apps = mapOf(YOUTUBE to AppRules(Group.Controlled, dailyLimitMin = 30))))
+        at("Mon 19:00"); open(YOUTUBE); use(30); expectBlocked(YOUTUBE, BlockReason.AppLimit)
+        repeat(5) { waitSeconds(1); look(YOUTUBE); expectBlocked(YOUTUBE, BlockReason.AppLimit) }
+        Usage.appMs(state, today, YOUTUBE) shouldBe 30 * Time.MINUTE
+        look(Story.LAUNCHER); blocks.shouldBeEmpty()
+    }
+
+    story("25. Typing past a limit: the keyboard doesn't stop the clock") {
+        rules(Rules(apps = mapOf(REDDIT to AppRules(Group.Controlled, dailyLimitMin = 30))))
+        at("Mon 19:00"); open(REDDIT); use(25)
+        open(KEYBOARD); look(REDDIT); expectOpen(REDDIT); use(5)
+        expectBlocked(REDDIT, BlockReason.AppLimit)
+    }
 })
 
 
