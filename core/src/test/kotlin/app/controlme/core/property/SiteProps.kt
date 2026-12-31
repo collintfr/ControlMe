@@ -62,6 +62,8 @@ class SiteProps : FunSpec({
             Browsers.read(listOf(BarNode("url_bar", h))) shouldBe BarReading.Page(h)
         }
         Browsers.read(emptyList()) shouldBe null
+        // A new tab or your list of tabs isn't the last website you had open.
+        Browsers.read(emptyList(), ownScreen = true) shouldBe BarReading.Page(null)
     }
 
     test("rules for a site cover everything under it, and nothing else") {

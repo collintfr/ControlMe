@@ -8,6 +8,8 @@ import app.controlme.engine.Engine
 import app.controlme.engine.StateStore
 import app.controlme.service.ShieldTarget
 import app.controlme.service.WindowMapper
+import app.controlme.ui.MainActivity
+import app.controlme.ui.cover.CoverActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,12 +28,22 @@ class ShellTest {
 
     @Test fun windowChangesBecomeForegroundApps() {
         val t = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-        assertEquals("com.reddit", WindowMapper.foreground(t, "com.reddit", "MainActivity", emptySet()))
-        assertNull(WindowMapper.foreground(t, "com.android.systemui", "Shade", emptySet()))
-        assertEquals("com.android.systemui", WindowMapper.foreground(t, "com.android.systemui", "com.android.systemui.recents.RecentsActivity", emptySet()))
-        assertNull(WindowMapper.foreground(t, "com.kbd", "Keyboard", setOf("com.kbd")))
-        assertNull(WindowMapper.foreground(t, "com.reddit", "android.widget.Toast\$TN", emptySet()))
-        assertNull(WindowMapper.foreground(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, "com.reddit", null, emptySet()))
+        assertEquals("com.reddit", WindowMapper.foreground(t, "com.reddit", "MainActivity", emptySet(), "self"))
+        assertNull(WindowMapper.foreground(t, "com.android.systemui", "Shade", emptySet(), "self"))
+        assertEquals("com.android.systemui", WindowMapper.foreground(t, "com.android.systemui", "com.android.systemui.recents.RecentsActivity", emptySet(), "self"))
+        assertNull(WindowMapper.foreground(t, "com.kbd", "Keyboard", setOf("com.kbd"), "self"))
+        assertNull(WindowMapper.foreground(t, "com.reddit", "android.widget.Toast\$TN", emptySet(), "self"))
+        assertNull(WindowMapper.foreground(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, "com.reddit", null, emptySet(), "self"))
+    }
+
+    @Test fun aCoverIsNotAnAppYouOpened() {
+        val t = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        assertNull(WindowMapper.foreground(t, "self", "android.widget.FrameLayout", emptySet(), "self"))
+        assertNull(WindowMapper.foreground(t, "self", null, emptySet(), "self"))
+        for (screen in listOf(MainActivity::class, CoverActivity::class)) {
+            assertEquals("self", WindowMapper.foreground(t, "self", screen.java.name, emptySet(), "self"))
+        }
+        assertEquals("com.reddit", WindowMapper.foreground(t, "com.reddit", "android.widget.FrameLayout", emptySet(), "self"))
     }
 
     @Test fun theAppInFrontIsNeverTheKeyboardOrTheShade() {

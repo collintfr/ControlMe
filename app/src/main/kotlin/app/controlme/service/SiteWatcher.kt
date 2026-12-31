@@ -34,6 +34,8 @@ class SiteWatcher(private val service: GuardService, private val scope: Coroutin
     private var openedAt = 0L
     private var foundBar = false
     private var toldUnreadable = false
+    /** How many looks in a row found no address bar and no page. */
+    private var emptyLooks = 0
     /** The last website in each browser, for when its address bar is hidden. */
     private val lastHost = mutableMapOf<String, String?>()
     private var sent: Pair<String, String?>? = null
@@ -69,6 +71,7 @@ class SiteWatcher(private val service: GuardService, private val scope: Coroutin
         openedAt = System.currentTimeMillis()
         foundBar = false
         toldUnreadable = false
+        emptyLooks = 0
         read(again = true)
         waiting = scope.launch { delay(GIVE_UP_MS); read() }
     }
@@ -93,7 +96,10 @@ class SiteWatcher(private val service: GuardService, private val scope: Coroutin
         val window = windowOf(b) ?: return
         val root = window.root ?: return
         val bar = findBar(b, root)
-        val reading = Browsers.read(bar.map { it.toBarNode() })
+        // One empty look can happen while a page loads, so it takes 2.
+        emptyLooks = if (bar.isEmpty() && foundBar && !showsPage(root)) emptyLooks + 1 else 0
+        if (emptyLooks == 1) scope.launch { delay(READ_GAP_MS); read() }
+        val reading = Browsers.read(bar.map { it.toBarNode() }, ownScreen = emptyLooks >= 2)
         if (cover.up) cover.move(pageArea(window, bar.firstOrNull()), hasBar = bar.any { it.isVisibleToUser })
         when (reading) {
             is BarReading.Page -> { foundBar = true; lastHost[b] = reading.host }
@@ -135,6 +141,14 @@ class SiteWatcher(private val service: GuardService, private val scope: Coroutin
             .flatMap { it.parts().take(MAX_BAR_PARTS).filter { n -> n.viewIdResourceName in Browsers.firefoxTags } }
     }
 
+    /** True if a web page is on screen, or if the screen has too many parts to tell. */
+    private fun showsPage(root: AccessibilityNodeInfo): Boolean {
+        // Skip what's hidden, like the pages of your other tabs.
+        var looked = 0
+        val page = root.parts { it.isVisibleToUser }.take(MAX_SCREEN_PARTS).onEach { looked++ }.any { it.className == WEB_PAGE }
+        return page || looked == MAX_SCREEN_PARTS
+    }
+
     private fun pageArea(window: AccessibilityWindowInfo, bar: AccessibilityNodeInfo?): Rect {
         val keyboard = service.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.let { Rect().apply(it::getBoundsInScreen) }
         return pageArea(
@@ -149,6 +163,9 @@ class SiteWatcher(private val service: GuardService, private val scope: Coroutin
         private const val FOLLOW_MS = 700L
         private const val GIVE_UP_MS = 10_000L
         private const val MAX_BAR_PARTS = 80
+        private const val MAX_SCREEN_PARTS = 300
+        /** Browsers use this name for the page, whatever engine they run. */
+        private const val WEB_PAGE = "android.webkit.WebView"
 
         /** The page: the part of [window] on the bigger side of [bar], and above the [keyboard]. */
         fun pageArea(window: Rect, bar: Rect?, keyboard: Rect?): Rect {
@@ -161,10 +178,10 @@ class SiteWatcher(private val service: GuardService, private val scope: Coroutin
     }
 }
 
-/** This part of the screen and everything in it. */
-fun AccessibilityNodeInfo.parts(): Sequence<AccessibilityNodeInfo> = sequence {
+/** This part of the screen and everything in it. Leaves out the parts inside it that [keep] says no to. */
+fun AccessibilityNodeInfo.parts(keep: (AccessibilityNodeInfo) -> Boolean = { true }): Sequence<AccessibilityNodeInfo> = sequence {
     yield(this@parts)
-    for (i in 0 until childCount) getChild(i)?.let { yieldAll(it.parts()) }
+    for (i in 0 until childCount) getChild(i)?.takeIf(keep)?.let { yieldAll(it.parts(keep)) }
 }
 
 fun AccessibilityNodeInfo.toBarNode() =
