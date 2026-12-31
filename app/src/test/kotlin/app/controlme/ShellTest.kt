@@ -116,19 +116,40 @@ class ShellTest {
         assertEquals(State(), StateStore(dir).load())
     }
 
+    /**
+     * Waits until the engine has saved what you expect. A busy computer can take a while.
+     * This reads the file itself, because [StateStore.load] removes a save that's still being written.
+     */
+    private fun waitForSaved(dir: File, expected: (State) -> Boolean) {
+        fun saved() = runCatching { stateFromJson(File(dir, "state.json").readText()) }.getOrNull()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (saved()?.let(expected) != true && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        assertEquals(true, saved()?.let(expected))
+    }
+
     @Test fun engineRunsEventsThroughTheCoreAndSaves() {
         val dir = File(ctx.filesDir, "t3").apply { mkdirs() }
         val env = Env(ZoneOffset.UTC, "self", emptySet())
         val engine = Engine(StateStore(dir), { env }, CoroutineScope(SupervisorJob() + Dispatchers.Default))
         engine.send { Event.EditRules(Edit.SetDailyTotal(45), it) }
-        // The engine shows the change first, then saves it. A busy computer can take a while to do both.
-        fun waitFor45(minutes: () -> Int?) {
-            val deadline = System.currentTimeMillis() + 5_000
-            while (minutes() != 45 && System.currentTimeMillis() < deadline) Thread.sleep(20)
-            assertEquals(45, minutes())
-        }
-        waitFor45 { engine.state.value.rules.dailyTotalMin }
-        waitFor45 { StateStore(dir).load().rules.dailyTotalMin }
+        waitForSaved(dir) { it.rules.dailyTotalMin == 45 }
+        assertEquals(45, engine.state.value.rules.dailyTotalMin)
+    }
+
+    @Test fun settingTheClockAheadDoesNotStartAWaitingChange() {
+        val dir = File(ctx.filesDir, "t4").apply { mkdirs() }
+        StateStore(dir).save(State(rules = Rules(dailyTotalMin = 30), setupDoneAt = 0L))
+        val env = Env(ZoneOffset.UTC, "self", emptySet())
+        val noon = 1_767_614_400_000L
+        val day = 24 * 60 * 60_000L
+        var clock = ClockReading(noon, 1_000L, 1)
+        val engine = Engine(StateStore(dir), { env }, CoroutineScope(SupervisorJob() + Dispatchers.Default), readClock = { clock })
+        engine.send { Event.EditRules(Edit.SetDailyTotal(60), it) }
+        waitForSaved(dir) { it.pending.singleOrNull()?.effectiveAt == noon + day }
+        // A tick isn't always saved, but a moved clock is.
+        clock = ClockReading(noon + 2 * day, 1_000L, 1)
+        engine.send { Event.Tick(it) }
+        waitForSaved(dir) { it.pending.singleOrNull()?.effectiveAt == noon + 3 * day && it.rules.dailyTotalMin == 30 }
     }
 
     /** Written by a version before emergencies and websites. If it didn't load, you'd lose your rules. */
