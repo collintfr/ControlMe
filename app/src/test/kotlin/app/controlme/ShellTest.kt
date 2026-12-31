@@ -115,4 +115,22 @@ class ShellTest {
         Thread.sleep(100)
         assertEquals(45, StateStore(dir).load().rules.dailyTotalMin)
     }
+
+    /** Written by a version before emergencies and websites. If it didn't load, you'd lose your rules. */
+    @Test fun stateFromAnOlderVersionStillLoads() {
+        val dir = File(ctx.cacheDir, "older").apply { mkdirs() }
+        File(dir, "state.json").writeText(
+            """{"rules":{"apps":{"yt":{"group":"Controlled","dailyLimitMin":60},"maps":{"group":"Essential"}},"dailyTotalMin":120,
+            "groups":{"g":{"name":"Social","apps":["reddit"],"rules":{"group":"Controlled","dailyLimitMin":30}}}},
+            "usage":{"20000":{"yt":60000}},"session":{"pkg":"yt","startedAt":1,"countedUntil":2},"setupDoneAt":5}""",
+        )
+        val s = StateStore(dir).load()
+        assertEquals(120, s.rules.dailyTotalMin)
+        assertEquals(AppRules(Group.Controlled, dailyLimitMin = 60), s.rules.app("yt"))
+        assertEquals(setOf("reddit"), s.rules.groups.getValue("g").apps)
+        assertEquals(60_000L, s.usage.getValue(20000)["yt"])
+        assertEquals("yt", s.session?.pkg)
+        assertEquals(true, s.emergencyReady)
+        assertEquals(24, s.rules.emergencyHours)
+    }
 }
