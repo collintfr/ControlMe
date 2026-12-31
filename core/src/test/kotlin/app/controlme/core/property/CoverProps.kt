@@ -19,4 +19,14 @@ class CoverProps : FunSpec({
     test("a cover is the same after it's saved and read back") {
         checkAll(cover) { CoreJson.decodeFromString<Cover>(CoreJson.encodeToString(it)) shouldBe it }
     }
+
+    test("the reason question fits what the override is for") {
+        checkAll(Gens.target, Gens.pkg) { target, what ->
+            Copy.whyNeed(target, what) shouldBe when (target) {
+                OverrideTarget.Lockdown -> "Why do you need to end lockdown right now?"
+                is OverrideTarget.Pending -> "Why do you need this change right now?"
+                else -> "Why do you need $what right now?"
+            }
+        }
+    }
 })

@@ -220,7 +220,12 @@ object Copy {
         ChallengeKind.Slider -> "Hit the number ${s.sliderRounds} times"
         ChallengeKind.TapOrder -> "1 to 25, ${s.tapRounds} rounds"
     }
-    fun whyNeed(app: String) = "Why do you need $app right now?"
+    /** [what] names the app, feed, or page you want to open. */
+    fun whyNeed(target: OverrideTarget, what: String) = "Why do you need ${when (target) {
+        OverrideTarget.Lockdown -> "to end lockdown"
+        is OverrideTarget.Pending -> "this change"
+        else -> what
+    }} right now?"
     fun wordCount(c: Challenges.ReasonCheck) = "${c.counted} of ${c.needed} words"
     const val REASON_RULES = "You can't paste here. Words that repeat too often don't count."
     fun reasonProblem(p: Challenges.ReasonProblem) = when (p) {

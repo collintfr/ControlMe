@@ -33,10 +33,10 @@ import app.controlme.ui.InfoNote
 import app.controlme.ui.theme.Palette
 
 @Composable
-fun ChallengeScreen(kind: ChallengeKind, what: String, onCancel: () -> Unit, onDone: () -> Unit) {
+fun ChallengeScreen(kind: ChallengeKind, question: String, onCancel: () -> Unit, onDone: () -> Unit) {
     val settings = LocalContext.current.engine.state.value.rules.overrides
     when (kind) {
-        ChallengeKind.Reason -> ReasonChallenge(what, settings.reasonWords, onCancel, onDone)
+        ChallengeKind.Reason -> ReasonChallenge(question, settings.reasonWords, onCancel, onDone)
         ChallengeKind.Slider -> SliderChallenge(settings.sliderRounds, onCancel, onDone)
         ChallengeKind.TapOrder -> TapChallenge(settings.tapRounds, onCancel, onDone)
     }
@@ -63,12 +63,12 @@ private object NoToolbar : TextToolbar {
 private const val PASTE_JUMP = 15
 
 @Composable
-private fun ReasonChallenge(what: String, needed: Int, onCancel: () -> Unit, onDone: () -> Unit) {
+private fun ReasonChallenge(question: String, needed: Int, onCancel: () -> Unit, onDone: () -> Unit) {
     var value by remember { mutableStateOf(TextFieldValue("")) }
     var pasted by remember { mutableStateOf(false) }
     val check = Challenges.checkReason(value.text, pasted, needed)
     ChallengeFrame(ChallengeKind.Reason, onCancel) {
-        Text(Copy.whyNeed(what), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 16.dp))
+        Text(question, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 16.dp))
         CompositionLocalProvider(LocalTextToolbar provides NoToolbar) {
             OutlinedTextField(
                 value = value,

@@ -61,7 +61,7 @@ fun CoverScreen(request: Cover, onLeave: () -> Unit, onFinish: () -> Unit) {
                 is Effect.Guard -> GuardScreen(request, onLeave, earn)
                 is Cover.Earn -> ChallengePicker(request.target, request.what, onLeave, earn)
             }
-            is Stage.Challenge -> ChallengeScreen(s.kind, s.what, onCancel = onLeave) {
+            is Stage.Challenge -> ChallengeScreen(s.kind, Copy.whyNeed(s.target, s.what), onCancel = onLeave) {
                 // A waiting change starts for good, so there's no time to choose.
                 if (s.target is OverrideTarget.Pending) { stage = Stage.Main; earned(s.target, 1) }
                 else stage = Stage.ChooseTime(s.target, s.what)
