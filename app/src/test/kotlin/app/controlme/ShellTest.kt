@@ -72,6 +72,23 @@ class ShellTest {
         assertEquals(true, "com.google.android.apps.nbu.files" in env.helpers)
     }
 
+    @Test fun appsYourPhoneNeedsAreFoundByWhatTheyDo() {
+        fun screen(action: String, category: String) = Intent(action).addCategory(category)
+        ctx.installFake("com.example.launcher", handles = screen(Intent.ACTION_MAIN, Intent.CATEGORY_HOME))
+        ctx.installFake("com.example.clock", system = true, handles = Intent(android.provider.AlarmClock.ACTION_SET_ALARM))
+        ctx.installFake("com.example.hidden", system = true, handles = Intent("com.example.NOTHING"))
+        ctx.installFake("com.example.planner")
+        val catalog = app.controlme.engine.AppCatalog(ctx)
+        val found = catalog.systemApps()
+        assertEquals(SystemJob.Launcher, found["com.example.launcher"])
+        assertEquals(SystemJob.Clock, found["com.example.clock"])
+        assertEquals(SystemJob.Background, found["com.example.hidden"])
+        assertNull(found["com.example.planner"])
+        val listed = catalog.launchable().map { it.pkg }
+        assertEquals(true, "com.example.planner" in listed)
+        assertEquals(false, "com.example.launcher" in listed)
+    }
+
     @Test fun stateSavesAndLoads() {
         val dir = File(ctx.filesDir, "t1").apply { mkdirs() }
         val store = StateStore(dir)

@@ -37,6 +37,8 @@ sealed interface Route {
     @Serializable data class AppRules(val pkg: String) : Route
     @Serializable data class AppPlan(val pkg: String) : Route
     @Serializable data object Lockdown : Route
+    /** The apps your phone needs, which ControlMe never blocks. */
+    @Serializable data object SystemApps : Route
     @Serializable data object Setup : Route
     @Serializable data object SortNewApps : Route
     @Serializable data class Group(val id: String) : Route
@@ -130,6 +132,7 @@ fun Screens(protection: Protection.Status, onRefresh: () -> Unit) {
             screen<Route.AppRules> { AppRulesScreen(it.toRoute<Route.AppRules>().pkg, go, back(it)) }
             screen<Route.AppPlan> { PlanScreen(it.toRoute<Route.AppPlan>().pkg, go, back(it)) }
             screen<Route.Lockdown> { LockdownScreen(back(it)) }
+            screen<Route.SystemApps> { SystemAppsScreen(back(it)) }
             screen<Route.Group> { GroupScreen(it.toRoute<Route.Group>().id, back(it), avg) }
             screen<Route.Trends> { TrendsScreen(it.toRoute<Route.Trends>().pkg, go, back(it)) }
             screen<Route.Parts> { PartsScreen(go, back(it)) }

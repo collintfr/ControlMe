@@ -53,7 +53,7 @@ fun LockdownScreen(back: () -> Unit) {
         }
 
         SectionLabel(Copy.APPS_THAT_STILL_OPEN)
-        val essential = rules.appsTreatedAs(Group.Essential).sortedBy(context.catalog::label)
+        val essential = (rules.appsTreatedAs(Group.Essential) - context.systemApps).sortedBy(context.catalog::label)
         RowsCard {
             if (essential.isEmpty()) Text(Copy.NO_ESSENTIAL_APPS_YET_YOUR, color = Palette.Muted, modifier = Modifier.padding(16.dp))
             for (pkg in essential) AppName(pkg, Modifier.padding(horizontal = 16.dp, vertical = 10.dp))

@@ -26,9 +26,10 @@ object Usage {
     /** Whether time in [pkg] adds to your daily total. */
     fun counts(rules: Rules, env: Env, pkg: String): Boolean {
         if (pkg == env.self || pkg in env.alwaysAllowed) return false
-        val r = rules.effective(pkg)
-        return r.group.tracked && (r.group != Group.Controlled || r.countsTowardTotal)
+        return counts(rules.effective(pkg))
     }
+
+    fun counts(r: AppRules): Boolean = r.group.tracked && (r.group != Group.Controlled || r.countsTowardTotal)
 
     fun appMs(state: State, day: Int, pkg: String): Long = state.usage[day]?.get(pkg) ?: 0L
 

@@ -381,10 +381,12 @@ object Core {
         return Decision(s, fx)
     }
 
-    /** Minutes between break reminders for [pkg]: its own rule, or else the one for every app that counts. */
+    /** Minutes between break reminders for [pkg]: its own rule, or else the one for every app that counts. Essential apps get none. */
     private fun breakEvery(env: Env, rules: Rules, pkg: String): Int? {
-        val own = rules.effective(pkg).takeIf { it.group == Group.Controlled }?.breakReminderMin
-        return (own ?: rules.breakReminderMin.takeIf { Usage.counts(rules, env, pkg) })?.takeIf { it > 0 }
+        val r = rules.effective(pkg)
+        val own = r.takeIf { it.group == Group.Controlled }?.breakReminderMin
+        val remind = r.group != Group.Essential && Usage.counts(rules, env, pkg)
+        return (own ?: rules.breakReminderMin.takeIf { remind })?.takeIf { it > 0 }
     }
 
     private fun override(env: Env, s0: State, e: Event.OverrideEarned): Decision {

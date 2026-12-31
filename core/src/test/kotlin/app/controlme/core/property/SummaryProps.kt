@@ -17,11 +17,11 @@ class SummaryProps : FunSpec({
         }
     }
 
-    test("the default app list, which the widget uses, leaves out Not counted and Essential apps and nothing else") {
+    test("the default app list, which the widget uses, leaves out Not counted apps and nothing else") {
         checkAll(Gens.rules, Gens.usage) { r, u ->
             val t = Summary.today(Gens.env, State(rules = r, usage = u), at)
             t.trackedApps.map { it.pkg } shouldBe
-                t.apps.map { it.pkg }.filter { r.effective(it).group !in setOf(Group.NotCounted, Group.Essential) }
+                t.apps.map { it.pkg }.filter { r.effective(it).group != Group.NotCounted }
         }
     }
 

@@ -95,7 +95,9 @@ object Strictness {
         val ra = a.effective(pkg)
         val rb = b.effective(pkg)
         val rank = higher(groupRank(ra.group), groupRank(rb.group))
-        if (rank != Dir.Same) return rank
+        // An essential app that stops counting leaves you more time for other apps.
+        val stopsCounting = Usage.counts(ra) && !Usage.counts(rb)
+        if (rank != Dir.Same) return if (stopsCounting) Dir.Looser else rank
         if (groupRank(ra.group) != 2) return Dir.Same
         val x = normalized(ra)
         val y = normalized(rb)

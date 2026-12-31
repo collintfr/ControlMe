@@ -195,7 +195,7 @@ object Copy {
             BlockReason.OutsideAllowedTimes -> if (again != null) "It opens again at $again." else "It opens again at its next allowed time."
             BlockReason.OpensUsedUp, BlockReason.AppLimit -> "It opens again at $tomorrow."
             BlockReason.NeedsOverride -> "You chose to earn every open of this app."
-            BlockReason.DailyTotal -> "Apps that count toward your total are paused until $tomorrow. Other apps still work."
+            BlockReason.DailyTotal -> "Apps that count toward your total are paused until $tomorrow. Essential and Not counted apps still open."
             BlockReason.GroupLimit -> "The apps in this group share one limit. They open again at $tomorrow."
         }
     }
@@ -297,7 +297,7 @@ object Copy {
         Group.Normal -> "No rules · Counts toward your total"
         Group.Banned -> "Blocks on open · Asks you to uninstall"
         Group.NotCounted -> "Doesn't count toward your total"
-        Group.Essential -> "Always opens, even in lockdown"
+        Group.Essential -> "Always opens, even in lockdown · Counts toward your total"
         Group.Controlled -> buildList {
             r.dailyLimitMin?.let { add(aDay(it) + if (plan) ", stepping down" else "") }
             r.breatherSec?.let { add("Wait ${it}s before opening") }
@@ -494,7 +494,7 @@ object Copy {
     const val TOP_APPS_TODAY = "Top apps today"
     const val TOP_GROUPS_TODAY = "Top groups today"
     const val SHOW_FEWER = "Show fewer"
-    const val INCLUDE_UNTRACKED = "Include Not counted and Essential apps"
+    const val INCLUDE_UNTRACKED = "Include Not counted apps"
     const val NO_APP_TIME_YET_TODAY = "No app time yet today."
     const val OVERRIDES_THIS_WEEK = "Overrides this week"
     const val LOCKDOWN = "Lockdown"
@@ -549,7 +549,7 @@ object Copy {
         Group.Banned -> if (forGroup) "ControlMe blocks these apps and asks you to uninstall them."
             else "ControlMe blocks this app and asks you to uninstall it."
         Group.NotCounted -> "${if (forGroup) "Time in these apps" else "This app's time"} doesn't count toward your daily total."
-        Group.Essential -> "${if (forGroup) "These apps always open" else "This app always opens"}, even during sleep lockdown."
+        Group.Essential -> "${if (forGroup) "These apps always open" else "This app always opens"}, even during sleep lockdown or when your daily total runs out. ${if (forGroup) "Their" else "Its"} time counts toward the total."
     }
 
     // App groups
@@ -620,7 +620,7 @@ object Copy {
     fun putInGroup(app: String) = "Put $app in a group"
     const val W_TOTAL_TITLE = "Your daily goal"
     const val W_TOTAL_SUB = "How much phone time do you want each day?"
-    const val W_TOTAL_HELP = "This counts every app except the ones you made Essential or Not counted. When you reach it, those apps pause until midnight."
+    const val W_TOTAL_HELP = "This counts every app except the ones you made Not counted. When you reach it, those apps pause until midnight. Essential apps still open."
     const val W_STEP_TITLE = "Get there step by step"
     fun stepToward(fromMin: Int, goalMin: Int) =
         "Start at ${minutes(StepDown.roundedUp(fromMin))} and drop 10% each week until you reach ${minutes(goalMin)}."
@@ -658,6 +658,26 @@ object Copy {
     // Settings: change speed
     const val GRACE_PERIOD = "Grace period"
     fun graceUntil(at: Long, zone: ZoneId) = "On until ${dayAndTime(at, zone)}"
+
+    // System apps
+    const val SYSTEM_APPS = "System apps"
+    const val SYSTEM_APPS_SUB = "Your phone needs these. ControlMe never blocks or counts them."
+    const val SYSTEM_APPS_HELP = "ControlMe finds these apps by what they do on your phone. You can't add or remove them. If one is missing, it follows your rules like any other app."
+    fun systemParts(n: Int) = if (n == 1) "1 part of Android with no icon" else "$n parts of Android with no icon"
+    const val SHOW = "Show"
+    const val HIDE = "Hide"
+    fun systemJob(j: SystemJob) = when (j) {
+        SystemJob.Launcher -> "Home screen"
+        SystemJob.Keyboard -> "Keyboard"
+        SystemJob.Phone -> "Phone calls"
+        SystemJob.Emergency -> "Emergency help"
+        SystemJob.Settings -> "Android's settings"
+        SystemJob.Clock -> "Clock and alarms"
+        SystemJob.Accessibility -> "Accessibility service"
+        SystemJob.Vpn -> "VPN"
+        SystemJob.Wallpaper -> "Live wallpaper"
+        SystemJob.Background -> "Part of Android"
+    }
 
     // Add apps to a group
     const val SEARCH = "Search"

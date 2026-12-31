@@ -11,30 +11,8 @@
     <!-- Lets ControlMe read how long you used each app, so setup can suggest limits. You turn it on in Settings. -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
 
-    <!-- See launchable apps so you can set rules for them. -->
-    <queries>
-        <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.LAUNCHER" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.HOME" />
-        </intent>
-        <!-- See your keyboards. A keyboard opens on top of an app, so ControlMe must not take it for a new app. -->
-        <intent>
-            <action android:name="android.view.InputMethod" />
-        </intent>
-        <!-- Find the phone's file picker, so ControlMe doesn't block it. It often has no icon. -->
-        <intent>
-            <action android:name="android.intent.action.OPEN_DOCUMENT" />
-            <category android:name="android.intent.category.OPENABLE" />
-            <data android:mimeType="*/*" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.OPEN_DOCUMENT_TREE" />
-        </intent>
-    </queries>
+    <!-- See every app, even ones with no icon, so ControlMe can tell which ones your phone needs. Never sent anywhere. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
 
     <application
         android:name=".ControlMeApp"

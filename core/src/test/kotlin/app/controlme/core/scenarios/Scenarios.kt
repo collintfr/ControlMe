@@ -145,7 +145,7 @@ class Scenarios : FunSpec({
         open(REDDIT); expectBlocked(REDDIT, BlockReason.DailyTotal)
         today().usedMs shouldBe 150 * Time.MINUTE
         Copy.blockBody(BlockReason.DailyTotal, Time.startOfDay(today + 1, zone), zone) shouldBe
-            "Apps that count toward your total are paused until 12:00 AM. Other apps still work."
+            "Apps that count toward your total are paused until 12:00 AM. Essential and Not counted apps still open."
     }
 
     story("7. Breather and opens: wait 60 seconds each time; the 7th open of the day is blocked") {
@@ -448,6 +448,34 @@ class Scenarios : FunSpec({
         at("Mon 19:00"); open(REDDIT); use(25)
         open(KEYBOARD); look(REDDIT); expectOpen(REDDIT); use(5)
         expectBlocked(REDDIT, BlockReason.AppLimit)
+    }
+
+    story("26. An essential planner: it always opens, and its time counts") {
+        rules(Rules(
+            dailyTotalMin = 60, breakReminderMin = 20,
+            apps = mapOf(PLANNER to AppRules(Group.Essential), MAPS to AppRules(Group.NotCounted)),
+        ))
+        at("Mon 09:00"); open(PLANNER); use(40)
+        effects.filterIsInstance<Effect.BreakReminder>().shouldBeEmpty()
+        open(MAPS); use(30)
+        today().usedMs shouldBe 40 * Time.MINUTE
+        open(YOUTUBE); use(20); expectBlocked(YOUTUBE, BlockReason.DailyTotal)
+        open(PLANNER); expectOpen(PLANNER); use(10); expectOpen(PLANNER)
+        today().usedMs shouldBe 70 * Time.MINUTE
+    }
+
+    story("27. A home screen you installed: it works without any setup") {
+        // ControlMe asks what each app does, not what you call it.
+        val nova = AppFacts("com.example.launcher", jobs = setOf(SystemJob.Launcher))
+        val tailscale = AppFacts("com.tailscale.ipn", jobs = setOf(SystemJob.Vpn))
+        val firefox = AppFacts(FIREFOX, browser = true, jobs = setOf(SystemJob.Vpn))
+        SystemApps.find(listOf(nova, tailscale, firefox, AppFacts(YOUTUBE, preinstalled = true))) shouldBe
+            mapOf(nova.pkg to SystemJob.Launcher, tailscale.pkg to SystemJob.Vpn)
+
+        rules(Rules(dailyTotalMin = 0, lockdown = Lockdown(enabled = true, window = TimeWindow(8 * 60, 20 * 60))))
+        at("Mon 09:00"); home(); blocks.shouldBeEmpty(); use(30); blocks.shouldBeEmpty()
+        today().usedMs shouldBe 0L
+        open(YOUTUBE); expectBlocked(YOUTUBE, BlockReason.Lockdown)
     }
 })
 

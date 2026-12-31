@@ -9,8 +9,11 @@ import java.time.ZoneId
 enum class Group {
     Normal, Controlled, Banned, NotCounted, Essential;
 
-    /** False if you told ControlMe to leave these apps' time out of your limits. */
-    val tracked: Boolean get() = this != NotCounted && this != Essential
+    /** False if you told ControlMe to leave these apps' time out of your daily total. */
+    val tracked: Boolean get() = this != NotCounted
+
+    /** False for apps that never use up a group's shared limit. Essential apps count toward your daily total only. */
+    val sharesLimits: Boolean get() = this != NotCounted && this != Essential
 }
 
 /** A daily time window in minutes of the day. If [end] <= [start], the window crosses midnight. */
@@ -205,7 +208,7 @@ data class Rules(
     fun pool(pkg: String): Set<String> {
         val (_, g) = groupOf(pkg) ?: return setOf(pkg)
         if (!followsGroup(pkg) || g.mode != GroupMode.Shared || g.rules.group != Group.Controlled) return setOf(pkg)
-        return g.apps.filterTo(mutableSetOf()) { app(it).group.tracked }
+        return g.apps.filterTo(mutableSetOf()) { app(it).group.sharesLimits }
     }
 }
 
@@ -365,7 +368,7 @@ data class Env(
     val zone: ZoneId,
     /** ControlMe's own package. */
     val self: String,
-    /** Apps that are never blocked or counted: the launcher, system UI, the dialer. */
+    /** Apps that are never blocked or counted: the launcher, system UI, the dialer. See [SystemApps]. */
     val alwaysAllowed: Set<String> = emptySet(),
     /** Apps whose time counts on the app that opened them: browsers, Android Settings, and file pickers. See [Helpers]. */
     val helpers: Set<String> = emptySet(),

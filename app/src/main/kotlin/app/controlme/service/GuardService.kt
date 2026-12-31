@@ -36,6 +36,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Sees which app is in front and sends it to the engine. Sends a tick every 30 seconds while the
@@ -59,7 +60,7 @@ class GuardService : AccessibilityService() {
             when (i.action) {
                 Intent.ACTION_SCREEN_OFF -> { engine.send { Event.ScreenOff(it) }; feeds?.leave(); stopTicker(); shield.hide() }
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
-                    keyboards = catalog.keyboards()
+                    refreshApps()
                     startTicker()
                     look()
                 }
@@ -71,14 +72,17 @@ class GuardService : AccessibilityService() {
         override fun onReceive(c: Context, i: Intent) {
             val pkg = i.data?.schemeSpecificPart ?: return
             catalog.forget(pkg)
-            engine.refreshEnv()
-            if (i.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return
-            when (i.action) {
-                Intent.ACTION_PACKAGE_ADDED -> {
-                    val launchable = packageManager.getLaunchIntentForPackage(pkg) != null
-                    engine.send { Event.PackageAdded(pkg, it, launchable) }
+            val replacing = i.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+            // Work out if it's a system app first, so ControlMe never offers to sort one.
+            refreshApps {
+                if (replacing) return@refreshApps
+                when (i.action) {
+                    Intent.ACTION_PACKAGE_ADDED -> {
+                        val launchable = packageManager.getLaunchIntentForPackage(pkg) != null
+                        engine.send { Event.PackageAdded(pkg, it, launchable) }
+                    }
+                    Intent.ACTION_PACKAGE_REMOVED -> engine.send { Event.PackageRemoved(pkg, it) }
                 }
-                Intent.ACTION_PACKAGE_REMOVED -> engine.send { Event.PackageRemoved(pkg, it) }
             }
         }
     }
@@ -86,7 +90,7 @@ class GuardService : AccessibilityService() {
     override fun onServiceConnected() {
         instance = this
         keyboards = catalog.keyboards()
-        engine.refreshEnv()
+        refreshApps()
         engine.send { Event.ServiceStarted(it) }
         feeds?.stop()
         feeds = ScreenWatcher(this, SavedTimerPosition(this)) { f ->
@@ -100,6 +104,14 @@ class GuardService : AccessibilityService() {
             addAction(Intent.ACTION_PACKAGE_ADDED); addAction(Intent.ACTION_PACKAGE_REMOVED); addDataScheme("package")
         }, ContextCompat.RECEIVER_NOT_EXPORTED)
         if (getSystemService(PowerManager::class.java).isInteractive) startTicker()
+    }
+
+    /** Finds your keyboards and system apps again, in the background because it reads every app. [then] runs after. */
+    private fun refreshApps(then: () -> Unit = {}) {
+        scope.launch {
+            keyboards = withContext(Dispatchers.IO) { engine.refreshEnv(); catalog.keyboards() }
+            then()
+        }
     }
 
     private fun startTicker() {

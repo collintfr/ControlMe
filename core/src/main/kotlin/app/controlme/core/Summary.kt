@@ -2,7 +2,7 @@ package app.controlme.core
 
 /** What the Today screen and the widgets show. */
 data class AppUse(val pkg: String, val usedMs: Long, val limitMin: Int?, val counts: Boolean, val group: Group, val opens: Int, val maxOpens: Int?) {
-    /** False for apps you set to Not counted or Essential. */
+    /** False for apps you set to Not counted. */
     val tracked: Boolean get() = group.tracked
 }
 
@@ -32,7 +32,7 @@ data class Today(
     val gapTodayMs: Long,
     val pending: List<PendingChange>,
 ) {
-    /** Apps to list by default. Leaves out apps you set to Not counted or Essential. */
+    /** Apps to list by default. Leaves out apps you set to Not counted. */
     val trackedApps: List<AppUse> get() = apps.filter { it.tracked }
     val leftMs: Long? get() = limitMin?.let { maxOf(0L, it * Time.MINUTE - usedMs) }
     val share: Float get() = limitMin?.let { if (it == 0) 1f else (usedMs.toFloat() / (it * Time.MINUTE)).coerceIn(0f, 1f) } ?: 0f
@@ -72,7 +72,7 @@ object Summary {
                 id = id, name = g?.name, kind = g?.rules?.group ?: Group.Normal,
                 usedMs = list.sumOf { it.usedMs },
                 limitMin = g?.takeIf { it.mode == GroupMode.Shared && it.rules.group == Group.Controlled }?.rules?.dailyLimitMin,
-                limitUsedMs = list.filter { it.tracked }.sumOf { it.usedMs },
+                limitUsedMs = list.filter { it.group.sharesLimits }.sumOf { it.usedMs },
                 apps = list.sortedByDescending { it.usedMs }.map { it.pkg },
             )
         }.sortedWith(compareBy<GroupUse> { it.id == null }.thenByDescending { it.usedMs })

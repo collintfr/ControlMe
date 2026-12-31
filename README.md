@@ -9,12 +9,14 @@ ControlMe helps you use your phone less. Unlike Android's Digital Wellbeing, it 
 - **Sort one by one:** In setup, or whenever you install a new app, ControlMe shows each app on its own so you can pick its group or make a new one.
 - **Start over:** Settings can reset everything and open setup again. Like any looser change, it waits unless you're in the grace period.
 - **App groups:** Give a whole group one set of rules. Each group's limit can be shared by all its apps, or apply to each app. An app's own rules replace its group's rules.
-- **Today's use:** See your top apps or top groups. Apps you set to Not counted or Essential stay hidden until you tick a box.
+- **Today's use:** See your top apps or top groups. Apps you set to Not counted stay hidden until you tick a box.
 - **Trends:** See your use by day or by week, next to the limit you had then. ControlMe compares your last 7 days with the week before and shows which apps changed most.
 - **Banned apps:** ControlMe blocks them and asks you to uninstall them.
 - **Controlled apps:** For each app, you choose any of these rules: a daily limit, a wait before opening, allowed times, a limit on opens per day, or an override for every open.
 - **Parts of apps:** Block Shorts, Reels, TikTok videos, Spotlight, or Stories, and keep the rest of the app. You can also set a daily limit, a few minutes in every hour, or times when a feed is closed. One set of rules can cover every feed together. An app update can break this until ControlMe catches up.
 - **Daily total:** One limit for all the apps that count. You choose which apps don't count.
+- **Essential apps:** They always open, even during lockdown or when your total runs out. Their time still counts, so your total shows all your phone time.
+- **System apps:** ControlMe finds the apps your phone needs, like your home screen, keyboard, phone app, and VPN. It never blocks or counts them. You can see the list in Settings, but you can't change it.
 - **Take a breath:** Wait a few seconds before a controlled app opens.
 - **Break reminders:** A nudge after you've used an app for a set time.
 - **Sleep lockdown:** On a schedule, only essential apps open.

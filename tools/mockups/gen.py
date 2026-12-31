@@ -292,7 +292,7 @@ def times_up():
     s += t(180, 190, "You've used your 2h 30m", 22, 700, TXT, "middle")
     s += t(180, 218, "for today.", 22, 700, TXT, "middle")
     s += t(180, 252, "Apps that count toward your total are", 14, 400, MUTED, "middle")
-    s += t(180, 272, "paused until 12:00 AM. Other apps still work.", 14, 400, MUTED, "middle")
+    s += t(180, 272, "paused until 12:00 AM. Essential apps still open.", 14, 400, MUTED, "middle")
     s += button(24, 300, 312, "Close YouTube", "filled")
     s += f'<line x1="24" y1="384" x2="336" y2="384" stroke="{LINE}"/>'
     s += t(24, 420, "Need more time?", 17, 700)

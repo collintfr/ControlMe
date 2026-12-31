@@ -39,13 +39,13 @@ class TimeAndUsageProps : FunSpec({
         }
     }
 
-    test("not-counted and essential apps never add to the total") {
+    test("not-counted apps never add to the total, and every other app does, even an essential one") {
         checkAll(Gens.rules, Gens.usage) { rules, usage ->
             val s = State(rules = rules, usage = usage)
             for (day in usage.keys) {
                 val expected = usage.getValue(day).filter { (p, _) ->
                     val g = rules.effective(p).group
-                    g != Group.NotCounted && g != Group.Essential && !(g == Group.Controlled && !rules.effective(p).countsTowardTotal)
+                    g != Group.NotCounted && !(g == Group.Controlled && !rules.effective(p).countsTowardTotal)
                 }.values.sum()
                 Usage.totalMs(s, Gens.env, day) shouldBe expected
             }

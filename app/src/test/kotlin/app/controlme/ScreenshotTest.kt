@@ -1,5 +1,6 @@
 package app.controlme
 
+import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -243,6 +244,12 @@ class ScreenshotTest {
     @Test fun lockdownSchedule() = shot("10-lockdown-schedule") { LockdownScreen {} }
     @Test fun plan() = shot("11-plan") { PlanScreen(null, {}, {}) }
     @Test fun settings() = shot("12-settings") { SettingsScreen(ready) {} }
+    @Test fun systemApps() {
+        ctx.installFake("com.example.launcher", "Nova Launcher", handles = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
+        ctx.installFake("com.example.clock", "Clock", system = true, handles = Intent(android.provider.AlarmClock.ACTION_SET_ALARM))
+        ctx.installFake("com.example.shell", "Android Shell", system = true, handles = Intent("com.example.NOTHING"))
+        shot("12b-system-apps") { SystemAppsScreen {} }
+    }
     @Test fun guard() = shot("13-guard") { CoverScreen(Effect.Guard(2, true), {}, {}) }
     @Test fun banned() = shot("14-banned") {
         CoverScreen(Effect.Block("com.zhiliaoapp.musically", BlockReason.Banned, null, 2, false), {}, {})
