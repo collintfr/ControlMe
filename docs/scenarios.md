@@ -92,3 +92,6 @@ You put the Reddit app and reddit.com in one group with a 30-minute limit. You u
 
 ## 30. A blocked category with one website you allow
 You block social media websites. ControlMe covers instagram.com and linkedin.com. You need LinkedIn, so you add it to the websites to allow. That makes your rules looser, so it starts after 24 hours. Then LinkedIn opens, and Instagram stays covered.
+
+## 31. Changing the phone's clock
+On Monday at 9:00 AM you allow Reddit again, and the change waits 24 hours. You set the phone's clock 2 days ahead. Reddit stays blocked, and the change still has 24 hours to wait. At noon you use YouTube for 20 minutes, then set the clock back an hour. ControlMe keeps counting, and blocks YouTube after 10 more minutes. Reddit opens on Tuesday at 9:00 AM, after a real day.

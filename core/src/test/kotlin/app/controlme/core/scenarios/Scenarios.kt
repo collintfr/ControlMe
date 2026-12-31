@@ -534,6 +534,26 @@ class Scenarios : FunSpec({
         at("Tue 09:01"); open(CHROME); visit("www.linkedin.com", SiteCategory.Social); effects shouldBe listOf(Effect.AllowSite)
         visit("www.instagram.com", SiteCategory.Social); expectBlocked("site:instagram.com", BlockReason.Banned)
     }
+
+    story("31. Changing the phone's clock") {
+        rules(Rules(apps = mapOf(YOUTUBE to AppRules(Group.Controlled, dailyLimitMin = 30), REDDIT to AppRules(Group.Banned))))
+        at("Mon 09:00"); edit(Edit.SetApp(REDDIT, AppRules()))
+        // Two days ahead: the change still waits.
+        moveClock(2 * 24 * 60)
+        open(REDDIT); expectBlocked(REDDIT, BlockReason.Banned)
+        state.pending.single().effectiveAt - now shouldBe 24 * Time.HOUR
+        moveClock(-2 * 24 * 60)
+
+        // An hour back while YouTube is open: its time still counts.
+        at("Mon 12:00"); open(YOUTUBE); use(20)
+        moveClock(-60); use(10)
+        expectBlocked(YOUTUBE, BlockReason.AppLimit)
+        moveClock(60)
+
+        // The change starts after a real day.
+        at("Tue 08:59"); open(REDDIT); expectBlocked(REDDIT, BlockReason.Banned)
+        at("Tue 09:01"); open(REDDIT); expectOpen(REDDIT)
+    }
 })
 
 

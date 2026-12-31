@@ -66,6 +66,8 @@ class GuardService : AccessibilityService() {
                     startTicker()
                     look()
                 }
+                // Notice it right away, before the phone can restart.
+                Intent.ACTION_TIME_CHANGED -> look()
             }
         }
     }
@@ -102,6 +104,7 @@ class GuardService : AccessibilityService() {
         // These are system broadcasts; the system can send them to a receiver that isn't exported.
         ContextCompat.registerReceiver(this, screen, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_TIME_CHANGED)
         }, ContextCompat.RECEIVER_NOT_EXPORTED)
         ContextCompat.registerReceiver(this, packages, IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED); addAction(Intent.ACTION_PACKAGE_REMOVED); addDataScheme("package")
