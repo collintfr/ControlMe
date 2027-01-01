@@ -222,6 +222,8 @@ object Core {
         // Waiting rule changes whose time has come.
         val (due, waiting) = s.pending.partition { it.effectiveAt <= at }
         s = due.sortedBy { it.effectiveAt }.fold(s) { acc, p -> applyNow(acc, p.edit) }.copy(pending = waiting)
+        // Once, after an update: everyone gets their emergency back.
+        if (!s.hadEmergencyReset) s = s.copy(hadEmergencyReset = true, emergencyReady = true)
         s = Emergency.expire(Feeds.count(env, Usage.countSession(Sites.count(s, at, env), at, env.zone), at), at)
         s = Limits.settlePlans(dropOld(s, today, at), env, today)
         // Remember today's limit, so trends can show what it was.
@@ -248,7 +250,7 @@ object Core {
         if (edit is Edit.ResetAll) return State(
             usage = s.usage, opens = s.opens, totalLimits = s.totalLimits, session = s.session,
             overrideWeek = s.overrideWeek, overridesUsed = s.overridesUsed, nextId = s.nextId,
-            ruleOverridesUsed = s.ruleOverridesUsed, hadBankReset = s.hadBankReset, installs = s.installs,
+            ruleOverridesUsed = s.ruleOverridesUsed, hadBankReset = s.hadBankReset, hadEmergencyReset = s.hadEmergencyReset, installs = s.installs,
             lastApp = s.lastApp, lastSeen = s.lastSeen, gaps = s.gaps,
             feedUse = s.feedUse, feedIntervals = s.feedIntervals, feedSession = s.feedSession,
             siteUse = s.siteUse, site = s.site, lastSite = s.lastSite, browsers = s.browsers,

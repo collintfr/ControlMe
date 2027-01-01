@@ -101,6 +101,16 @@ class EmergencyProps : FunSpec({
         }
     }
 
+    test("the update gives everyone their emergency back once") {
+        checkAll(cfg, Gens.rules) { r ->
+            val saved = State(rules = r, setupDoneAt = 0L, emergencyReady = false)
+            val first = Core.step(env, saved, Event.Tick(noon)).state
+            first.emergencyReady shouldBe true
+            val used = Core.step(env, first, Event.EmergencyStarted(noon + 1)).state
+            Core.step(env, used, Event.Tick(noon + 72 * Time.HOUR)).state.emergencyReady shouldBe false
+        }
+    }
+
     test("a longer emergency is looser, and it stays between 1 and 48 hours") {
         checkAll(cfg, Gens.rules, Arb.int(-10..100)) { r, h ->
             val b = Strictness.apply(r, Edit.SetEmergencyHours(h))
