@@ -136,7 +136,7 @@ class ShellTest {
         assertEquals(45, engine.state.value.rules.dailyTotalMin)
     }
 
-    @Test fun settingTheClockAheadDoesNotStartAWaitingChange() {
+    @Test fun settingTheClockAheadDoesNotChangeControlMesTime() {
         val dir = File(ctx.filesDir, "t4").apply { mkdirs() }
         StateStore(dir).save(State(rules = Rules(dailyTotalMin = 30), setupDoneAt = 0L))
         val env = Env(ZoneOffset.UTC, "self", emptySet())
@@ -149,7 +149,8 @@ class ShellTest {
         // A tick isn't always saved, but a moved clock is.
         clock = ClockReading(noon + 2 * day, 1_000L, 1)
         engine.send { Event.Tick(it) }
-        waitForSaved(dir) { it.pending.singleOrNull()?.effectiveAt == noon + 3 * day && it.rules.dailyTotalMin == 30 }
+        waitForSaved(dir) { it.clockAhead == 2 * day && it.pending.singleOrNull()?.effectiveAt == noon + day && it.rules.dailyTotalMin == 30 }
+        assertEquals(noon, engine.time())
     }
 
     /** Written by a version before emergencies and websites. If it didn't load, you'd lose your rules. */

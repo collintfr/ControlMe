@@ -538,21 +538,35 @@ class Scenarios : FunSpec({
     story("31. Changing the phone's clock") {
         rules(Rules(apps = mapOf(YOUTUBE to AppRules(Group.Controlled, dailyLimitMin = 30), REDDIT to AppRules(Group.Banned))))
         at("Mon 09:00"); edit(Edit.SetApp(REDDIT, AppRules()))
-        // Two days ahead: the change still waits.
-        moveClock(2 * 24 * 60)
-        open(REDDIT); expectBlocked(REDDIT, BlockReason.Banned)
-        state.pending.single().effectiveAt - now shouldBe 24 * Time.HOUR
-        moveClock(-2 * 24 * 60)
-
-        // An hour back while YouTube is open: its time still counts.
         at("Mon 12:00"); open(YOUTUBE); use(20)
-        moveClock(-60); use(10)
-        expectBlocked(YOUTUBE, BlockReason.AppLimit)
-        moveClock(60)
-
-        // The change starts after a real day.
-        at("Tue 08:59"); open(REDDIT); expectBlocked(REDDIT, BlockReason.Banned)
+        // An hour back: time still counts.
+        moveClock(-60); use(10); expectBlocked(YOUTUBE, BlockReason.AppLimit)
+        // 2 days ahead: no new day, and the change still waits.
+        moveClock(2 * 24 * 60)
+        open(YOUTUBE); expectBlocked(YOUTUBE, BlockReason.AppLimit)
+        open(REDDIT); expectBlocked(REDDIT, BlockReason.Banned)
+        // A zone where it's already Tuesday has to wait too.
+        pickZone("Asia/Tokyo")
+        open(YOUTUBE); expectBlocked(YOUTUBE, BlockReason.AppLimit)
+        pickZone(zone.id)
+        // A real new day.
+        at("Tue 08:59"); open(YOUTUBE); expectOpen(YOUTUBE)
+        open(REDDIT); expectBlocked(REDDIT, BlockReason.Banned)
         at("Tue 09:01"); open(REDDIT); expectOpen(REDDIT)
+    }
+
+    story("32. Changing the clock during sleep lockdown, or to get overrides back") {
+        rules(Rules(
+            lockdown = Lockdown(enabled = true, window = TimeWindow(22 * 60, 6 * 60)),
+            apps = mapOf(YOUTUBE to AppRules(Group.Controlled, dailyLimitMin = 1)), overrides = OverrideSettings(weeklyBudget = 1),
+        ))
+        at("Mon 12:00"); open(YOUTUBE); use(1); earn(OverrideTarget.App(YOUTUBE), 5)
+        Core.overridesLeft(state, env, now, Bank.Apps) shouldBe 0
+        moveClock(7 * 24 * 60); use(10)
+        earn(OverrideTarget.App(YOUTUBE), 5)
+        effects.filterIsInstance<Effect.NoOverridesLeft>().size shouldBe 1
+        at("Mon 23:00"); moveClock(10 * 60)
+        open(YOUTUBE); expectBlocked(YOUTUBE, BlockReason.Lockdown)
     }
 })
 

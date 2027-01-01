@@ -55,6 +55,8 @@ fun TodayScreen(protection: Protection.Status, go: (Route) -> Unit, startByGroup
                 Text(Copy.PROTECTION_OFF, color = Palette.Warn, modifier = Modifier.padding(16.dp))
             }
         }
+        if (PhoneClock.isOff(state)) item { InfoNote(Copy.clockIsOff(now, zone), Palette.Warn); Gap(8.dp) }
+        state.newZoneAt?.let { at -> item { InfoNote(Copy.newZone(at, zone)); Gap(8.dp) } }
         item { TimeRing(t, pace = state.rules.totalPlan?.amount == StepAmount.Pace) }
         if (t.gapTodayMs > 0) item { InfoNote(Copy.gap(t.gapTodayMs), Palette.Warn); Gap(8.dp) }
         item {
