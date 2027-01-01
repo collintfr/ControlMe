@@ -21,7 +21,8 @@ import app.controlme.ui.theme.Palette
 @Composable
 fun GroupScreen(id: String, back: () -> Unit, avg: Map<String, Long> = emptyMap()) {
     val context = LocalContext.current
-    val state = rememberState()
+    val inForce = rememberState().rules
+    val state = rememberPlanned()
     val apps = rememberApps()
     val g = state.rules.groups[id]
     var seen by remember { mutableStateOf(false) }
@@ -45,14 +46,17 @@ fun GroupScreen(id: String, back: () -> Unit, avg: Map<String, Long> = emptyMap(
             }
             TextButton({ renaming = true }) { Text(Copy.RENAME) }
         }
-        RulesEditor(g.rules, forGroup = true) { set(g.copy(rules = it)) }
+        val now = inForce.groups[id] ?: g
+        val mine = { e: Edit -> e.key == "group:$id" }
+        Starts(state, mine) { RulesEditor(g.rules, forGroup = true, now = now.rules) { set(g.copy(rules = it)) } }
 
         if (g.rules.group == Group.Controlled) {
             SectionLabel(Copy.HOW_THE_LIMIT_WORKS)
-            RowsCard {
-                RadioRow(Copy.SHARED, Copy.SHARED_HELP, g.mode == GroupMode.Shared) { set(g.copy(mode = GroupMode.Shared)) }
-                RadioRow(Copy.EACH_APP, Copy.EACH_APP_HELP, g.mode == GroupMode.EachApp) { set(g.copy(mode = GroupMode.EachApp)) }
-            }
+            Starts(state, mine) { RowsCard {
+                val was = was(now.mode, g.mode) { if (it == GroupMode.Shared) Copy.SHARED else Copy.EACH_APP }
+                RadioRow(Copy.SHARED, Copy.SHARED_HELP, g.mode == GroupMode.Shared, was.takeIf { g.mode == GroupMode.Shared }) { set(g.copy(mode = GroupMode.Shared)) }
+                RadioRow(Copy.EACH_APP, Copy.EACH_APP_HELP, g.mode == GroupMode.EachApp, was.takeIf { g.mode == GroupMode.EachApp }) { set(g.copy(mode = GroupMode.EachApp)) }
+            } }
         }
 
         SectionLabel(Copy.APPS_IN_GROUP)
@@ -66,9 +70,12 @@ fun GroupScreen(id: String, back: () -> Unit, avg: Map<String, Long> = emptyMap(
             TextButton({ adding = true }, Modifier.padding(horizontal = 8.dp)) { Text(Copy.ADD_APPS) }
         }
 
-        WaitingChanges(state) { it.key == "group:$id" }
+        val leaving = (now.apps - g.apps - context.systemApps).map(context.catalog::label).sorted()
+        if (leaving.isNotEmpty()) Starts(state, mine) { UntilHint(Copy.stillInGroup(leaving), Modifier.padding(8.dp)) }
+
+        WaitingChanges(state, mine)
         Gap()
-        WaitNote(state)
+        WaitNote()
         TextButton({ deleting = true }, Modifier.padding(top = 8.dp)) { Text(Copy.DELETE_GROUP, color = Palette.Muted) }
     }
 

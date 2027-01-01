@@ -246,7 +246,7 @@ fun LockdownPage(rules: Rules, onSet: (Lockdown) -> Unit) {
     val l = rules.lockdown
     ScreenTitle(Copy.SLEEP_LOCKDOWN, Copy.W_LOCKDOWN_SUB)
     RowsCard(Modifier.padding(vertical = 8.dp)) {
-        LockdownSwitch(l, onSet)
+        LockdownSwitch(l, onSet = onSet)
         if (l.enabled) {
             WindowRow(Copy.W_BEDTIME, l.window) { onSet(l.copy(window = it)) }
             Column(Modifier.padding(16.dp)) {

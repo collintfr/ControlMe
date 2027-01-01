@@ -370,6 +370,36 @@ object Copy {
         "Your phone's clock doesn't match ControlMe's time, ${dayAndTime(at, zone)}. Limits and waits follow ControlMe's time. " +
             "To match them, turn on automatic date and time in Android Settings."
     fun newZone(at: Long, zone: ZoneId) = "You changed your phone's time zone. ControlMe switches to it ${dayAndTime(at, zone)}."
+    /** What still applies until a waiting change starts. */
+    fun until(at: Long, zone: ZoneId, now: String) = "Until ${dayAndTime(at, zone)}: $now"
+    fun nowIs(value: String) = "Now: $value"
+    fun willBe(value: String) = "Will be: $value"
+    const val OPENS_IN_LOCKDOWN_NOT_YET = "doesn't open during lockdown"
+    fun stillInGroup(apps: List<String>) = "this group's rules still cover ${apps.joinToString()}"
+    fun planValue(p: StepDownPlan?) = p?.let { "Starts at ${aDay(it.startMin)}, stops at ${minutes(it.floorMin)}" } ?: NO_PLAN
+
+    /** The value an edit sets, like "1h a day". Null if it's too long to say in one line. */
+    fun value(e: Edit): String? = when (e) {
+        is Edit.SetApp -> if (Sites.isSite(e.pkg)) siteSummary(e.rules, false) else rulesSummary(e.rules, false)
+        is Edit.SetDailyTotal -> e.minutes?.let(::aDay) ?: NO_LIMIT
+        is Edit.SetTotalPlan -> planValue(e.plan)
+        is Edit.SetAppPlan -> planValue(e.plan)
+        is Edit.SetLockdown -> lockdownValue(e.lockdown)
+        is Edit.SetBreakReminder -> e.minutes?.let(::every) ?: OFF
+        is Edit.SetLoosenDelay -> minutes(e.minutes)
+        is Edit.SetGroup -> e.group?.let { groupSummary(it.rules, it.mode, it.apps.size) } ?: "No group"
+        is Edit.SetFeed -> feedSummary(e.rules, e.feed).replaceFirstChar(Char::uppercase)
+        is Edit.SetSiteExceptions -> e.sites.sorted().joinToString().ifEmpty { NONE }
+        is Edit.SetEmergencyHours -> hours(e.hours)
+        is Edit.SetGuard -> onOff(e.on)
+        is Edit.SetFeedTimer -> onOff(e.on)
+        is Edit.SetGrace -> onOff(e.on)
+        is Edit.SetOverrides, is Edit.ResetAll -> null
+    }
+    const val NONE = "None"
+    fun onOff(on: Boolean) = if (on) "On" else OFF
+    fun dayList(days: Set<Int>) = if (days.size == 7) "every day" else days.sorted().joinToString { dayNames[it - 1].take(3) }.ifEmpty { "no days" }
+    fun lockdownValue(l: Lockdown) = if (l.enabled) "${span(l.window)}, ${dayList(l.days)}" else OFF
     const val START_NOW = "Start now with an override"
     private fun dayAndTime(at: Long, zone: ZoneId) = "${weekday.format(Time.zoned(at, zone))} at ${clock(at, zone)}"
 
@@ -491,6 +521,7 @@ object Copy {
     const val RULES_TURN_ON_ANY_YOU = "Rules · Turn on any you want"
     const val DAILY_TIME_LIMIT = "Daily time limit"
     const val OFF = "Off"
+    const val WAIT_GRACE = "If you go back within 1 minute of leaving, you don't wait again."
     const val WAIT_BEFORE_OPENING = "Wait before opening"
     const val ALLOWED_TIMES = "Allowed times"
     const val ANY_TIME = "Any time"
@@ -521,7 +552,6 @@ object Copy {
     const val THE_DAYS_LOCKDOWN_STARTS_ON = "The days lockdown starts on."
     const val TIMES = "Times"
     const val REMIND_ME_BEFORE = "Remind me before"
-    const val WAIT_GRACE = "If you go back within 1 minute of leaving, you don't wait again."
     const val NO_REMINDER = "No reminder"
     const val APPS_THAT_STILL_OPEN = "Apps that still open"
     const val NO_ESSENTIAL_APPS_YET_YOUR = "No essential apps yet. Your phone app always works."

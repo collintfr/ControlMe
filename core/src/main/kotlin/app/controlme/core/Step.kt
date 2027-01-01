@@ -222,11 +222,11 @@ object Core {
         if (s.overrideWeek != week) s = s.copy(overrideWeek = week, overridesUsed = 0, ruleOverridesUsed = 0)
         // Once, after the update that split overrides into 2 banks: start both banks full.
         if (!s.hadBankReset) s = s.copy(hadBankReset = true, overridesUsed = 0, ruleOverridesUsed = 0)
+        // Once, after an update: everyone gets their emergency back.
+        if (!s.hadEmergencyReset) s = s.copy(hadEmergencyReset = true, emergencyReady = true)
         // Waiting rule changes whose time has come.
         val (due, waiting) = s.pending.partition { it.effectiveAt <= at }
         s = due.sortedBy { it.effectiveAt }.fold(s) { acc, p -> applyNow(acc, p.edit) }.copy(pending = waiting)
-        // Once, after an update: everyone gets their emergency back.
-        if (!s.hadEmergencyReset) s = s.copy(hadEmergencyReset = true, emergencyReady = true)
         s = Emergency.expire(Feeds.count(env, Usage.countSession(Sites.count(s, at, env), at, env.zone), at), at)
         s = Limits.settlePlans(dropOld(s, today, at), env, today)
         // Remember today's limit, so trends can show what it was.
@@ -461,17 +461,8 @@ object Core {
     }
 
     private fun edit(env: Env, s: State, e: Event.EditRules): Decision {
-        val today = Time.day(e.at, env.zone)
-        val next = Strictness.apply(s.rules, e.edit)
-        val others = s.pending.filterNot { it.edit.key == e.edit.key }
-        // A reset also undoes setup, which turns every change instant, so it always counts as looser.
-        val dir = if (e.edit is Edit.ResetAll) Dir.Looser else Strictness.compare(s.rules, next, today, s.plans, ignore = appsInGrace(s, e.at))
-        val delay = s.rules.loosenDelayMin * Time.MINUTE
-        val out = if (dir != Dir.Looser || delay <= 0 || changesStartNow(s, e.at)) {
-            applyNow(s, e.edit).copy(pending = others)
-        } else {
-            s.copy(pending = others + PendingChange(s.nextId, e.edit, e.at + delay), nextId = s.nextId + 1)
-        }
+        val instant = s.rules.loosenDelayMin <= 0 || changesStartNow(s, e.at)
+        val out = Waiting.add(s, e.edit, e.at, Time.day(e.at, env.zone), instant, appsInGrace(s, e.at), ::applyNow)
         return Decision(out, listOf(Effect.RefreshWidget))
     }
 }

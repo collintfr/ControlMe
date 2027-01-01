@@ -127,5 +127,24 @@ class NavigationTest {
         assertEquals(false, canGoBack())
     }
 
+    @Test fun aWaitingChangeShowsRightAwayAndCancelBringsTheOldRuleBack() {
+        start()
+        ctx.engine.run {
+            val rules = Rules(groups = mapOf("social" to AppGroup("Friends", setOf(REDDIT), AppRules(Group.Controlled, overrideEveryOpen = true, dailyLimitMin = 60))))
+            replaceState(state.value.copy(rules = rules))
+            // Send the change through the core here, so this test doesn't wait on the engine's thread.
+            val edit = Edit.SetGroup("social", rules.groups.getValue("social").let { it.copy(rules = it.rules.copy(dailyLimitMin = 120)) })
+            replaceState(Core.step(env, state.value, Event.EditRules(edit, time())).state)
+        }
+        tab(Copy.APPS)
+        tap("Friends")
+        sees(Copy.aDay(120))
+        val at = ctx.engine.state.value.pending.single().effectiveAt
+        sees(Copy.until(at, ctx.engine.env.zone, Copy.aDay(60)))
+        tap(Copy.CANCEL)
+        sees(Copy.aDay(60))
+        compose.onNode(hasText(Copy.aDay(120))).assertDoesNotExist()
+    }
+
     private companion object { const val REDDIT = "com.reddit.frontpage"; const val SNAPCHAT = "com.snapchat.android" }
 }

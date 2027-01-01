@@ -15,12 +15,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.controlme.core.Copy
+import app.controlme.core.Edit
 import app.controlme.core.Feed
 import app.controlme.core.Feeds
 import app.controlme.core.GROUP_ORDER
 import app.controlme.core.Group
 import app.controlme.core.Rules
 import app.controlme.core.Sites
+import app.controlme.core.State
 import app.controlme.engine.AppInfo
 import app.controlme.ui.*
 import app.controlme.ui.theme.Palette
@@ -39,12 +41,20 @@ fun AppsScreen(go: (Route) -> Unit, avg: Map<String, Long> = emptyMap(), startVi
 @Composable
 private fun GroupsView(go: (Route) -> Unit, avg: Map<String, Long>) {
     val context = LocalContext.current
-    val groups = rememberState().rules.groupsByRule()
+    val now = rememberState().rules
+    val state = rememberPlanned()
+    val groups = state.rules.groupsByRule()
     LazyColumn(Modifier.fillMaxSize()) {
         for ((kind, list) in groups) {
             item(key = "h$kind") { KindHeader(kind, list.size) }
-            items(list, key = { it.first }) { (id, g) -> GroupCard(g.without(context.systemApps), avg, { go(Route.Group(id)) }) }
+            items(list, key = { it.first }) { (id, g) -> 
+                Starts(state, { it.key == "group:$id" }) {
+                    val was = was(now.groups[id] ?: g, g) { Copy.groupSummary(it.rules, it.mode, it.without(context.systemApps).apps.size) }
+                    GroupCard(g.without(context.systemApps), avg, { go(Route.Group(id)) }, was = was)
+                }
+            }
         }
+        item(key = "waiting") { WaitingChanges(state) { it is Edit.SetGroup } }
         item(key = "add") {
             OutlinedButton({ go(Route.Group(context.addGroup(Copy.NEW_GROUP))) }, Modifier.padding(vertical = 20.dp)) { Text(Copy.ADD_A_GROUP) }
         }
@@ -53,7 +63,9 @@ private fun GroupsView(go: (Route) -> Unit, avg: Map<String, Long>) {
 
 @Composable
 private fun SingleAppsView(go: (Route) -> Unit) {
-    val rules = rememberState().rules
+    val now = rememberState().rules
+    val state = rememberPlanned()
+    val rules = state.rules
     val apps = rememberApps()
     val system = LocalContext.current.systemApps
     var query by rememberSaveable { mutableStateOf("") }
@@ -78,14 +90,15 @@ private fun SingleAppsView(go: (Route) -> Unit) {
         for (g in GROUP_ORDER) {
             val list = shown[g] ?: continue
             item(key = "h$g") { KindHeader(g, list.size) }
-            items(list, key = { "${g}_${it.pkg}" }) { a -> AppRow(a, rules) { go(Route.AppRules(a.pkg)) } }
+            items(list, key = { "${g}_${it.pkg}" }) { a -> AppRow(a, state, now) { go(Route.AppRules(a.pkg)) } }
         }
         item { Gap(24.dp) }
     }
 }
 
 @Composable
-private fun AppRow(app: AppInfo, rules: Rules, onClick: () -> Unit) {
+private fun AppRow(app: AppInfo, state: State, now: Rules, onClick: () -> Unit) {
+    val rules = state.rules
     val r = rules.effective(app.pkg)
     val inGroup = rules.groupOf(app.pkg)?.second?.name
     ListItem(
@@ -99,6 +112,9 @@ private fun AppRow(app: AppInfo, rules: Rules, onClick: () -> Unit) {
                     listOfNotNull(inGroup?.let(Copy::inGroup), Copy.rulesSummary(r, app.pkg in rules.appPlans)).joinToString(" · "),
                     color = if (r.group == Group.Banned) Palette.Bad else Palette.Muted,
                 )
+                Starts(state, { it.key == "app:${app.pkg}" || it.key == "appPlan:${app.pkg}" }) {
+                    UntilHint(was(now.app(app.pkg), rules.app(app.pkg)) { Copy.rulesSummary(now.effective(app.pkg), app.pkg in now.appPlans) })
+                }
                 Feed.of(app.pkg)?.let { FeedMark(it, Feeds.rules(rules, it)) }
             }
         },

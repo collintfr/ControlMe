@@ -21,21 +21,24 @@ import app.controlme.ui.theme.Palette
 @Composable
 fun LockdownScreen(back: () -> Unit) {
     val context = LocalContext.current
-    val state = rememberState()
+    val inForce = rememberState().rules
+    val state = rememberPlanned()
     val rules = state.rules
+    val now = inForce.lockdown
     val lockdown = rules.lockdown
     val set: (Lockdown) -> Unit = { context.edit(Edit.SetLockdown(it)) }
     var editTimes by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
 
-    ScrollingScreen {
+    Starts(state, { it is Edit.SetLockdown }) { ScrollingScreen {
         ScreenTitle(Copy.SLEEP_LOCKDOWN, onBack = back)
-        CardBox { LockdownSwitch(lockdown, set) }
+        CardBox { LockdownSwitch(lockdown, was(now.enabled, lockdown.enabled, Copy::onOff), set) }
 
         SectionLabel(Copy.DAYS)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             for (d in 1..7) DayButton(d, d in lockdown.days) { set(lockdown.copy(days = lockdown.days.toggle(d))) }
         }
+        UntilHint(was(now.days, lockdown.days, Copy::dayList), Modifier.padding(start = 8.dp, top = 8.dp))
         Hint(Copy.THE_DAYS_LOCKDOWN_STARTS_ON, Modifier.padding(8.dp), Palette.Dim)
 
         SectionLabel(Copy.TIMES)
@@ -44,11 +47,13 @@ fun LockdownScreen(back: () -> Unit) {
                 TimeOfDay(Copy.STARTS, lockdown.window.start, Modifier.weight(1f))
                 TimeOfDay(Copy.ENDS, lockdown.window.end, Modifier.weight(1f))
             }
+            UntilHint(was(now.window, lockdown.window, Copy::span), Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp))
         }
         Gap()
         CardBox {
             NumberRule(
                 Copy.REMIND_ME_BEFORE, lockdown.remindBeforeMin, 30, 5..120, 5, Copy::remindBefore, Copy::minutes, off = Copy.NO_REMINDER, subColor = Palette.Muted,
+                now = now.remindBeforeMin,
             ) { set(lockdown.copy(remindBeforeMin = it)) }
         }
 
@@ -56,13 +61,18 @@ fun LockdownScreen(back: () -> Unit) {
         val essential = (rules.appsTreatedAs(Group.Essential) - context.systemApps).filterNot(Sites::isSite).sortedBy(context.catalog::label)
         RowsCard {
             if (essential.isEmpty()) Text(Copy.NO_ESSENTIAL_APPS_YET_YOUR, color = Palette.Muted, modifier = Modifier.padding(16.dp))
-            for (pkg in essential) AppName(pkg, Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+            for (pkg in essential) Column {
+                AppName(pkg, Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                if (inForce.effective(pkg).group != Group.Essential) Starts(state, { it is Edit.SetApp && it.pkg == pkg || it is Edit.SetGroup && pkg in it.group?.apps.orEmpty() }) {
+                    UntilHint(Copy.OPENS_IN_LOCKDOWN_NOT_YET, Modifier.padding(start = 56.dp, bottom = 10.dp))
+                }
+            }
         }
         TextButton({ adding = true }) { Text(Copy.ADD_AN_APP) }
         Text(Copy.CALLS_ALWAYS_WORK, color = Palette.Ok, modifier = Modifier.padding(8.dp))
         WaitingChanges(state) { it is Edit.SetLockdown || (it as? Edit.SetApp)?.rules?.group == Group.Essential }
-        InfoNote(Copy.lockdownDelayNote(rules.loosenDelayMin))
-    }
+        InfoNote(Copy.lockdownDelayNote(inForce.loosenDelayMin))
+    } }
 
     if (editTimes) WindowDialog(Copy.LOCKDOWN_TIMES, lockdown.window, { editTimes = false }) { set(lockdown.copy(window = it)) }
     if (adding) {
@@ -79,8 +89,8 @@ fun LockdownScreen(back: () -> Unit) {
 }
 
 @Composable
-fun LockdownSwitch(lockdown: Lockdown, onSet: (Lockdown) -> Unit) =
-    SwitchRow(Copy.TURN_ON_SLEEP_LOCKDOWN, Copy.ONLY_ESSENTIAL_APPS_OPEN_DURING, lockdown.enabled) { onSet(lockdown.copy(enabled = it)) }
+fun LockdownSwitch(lockdown: Lockdown, was: String? = null, onSet: (Lockdown) -> Unit) =
+    SwitchRow(Copy.TURN_ON_SLEEP_LOCKDOWN, Copy.ONLY_ESSENTIAL_APPS_OPEN_DURING, lockdown.enabled, was = was) { onSet(lockdown.copy(enabled = it)) }
 
 @Composable
 private fun DayButton(day: Int, on: Boolean, onClick: () -> Unit) {

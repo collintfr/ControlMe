@@ -26,13 +26,14 @@ fun Context.edit(e: Edit) = engine.send { Event.EditRules(e, it) }
 
 /** Adds a group and returns its id. */
 fun Context.addGroup(name: String, apps: Set<String> = emptySet()): String {
-    val id = Clusters.newId(engine.state.value.rules.groups.keys)
+    val s = engine.state.value
+    val id = Clusters.newId(s.rules.groups.keys + Waiting.planned(s).rules.groups.keys)
     edit(Edit.SetGroup(id, AppGroup(name, apps)))
     return id
 }
 
 /** Puts [pkg] in a group, or takes it out of its group when [groupId] is null. */
-fun Context.moveApp(pkg: String, groupId: String?) { engine.state.value.rules.moveApp(pkg, groupId)?.let(::edit) }
+fun Context.moveApp(pkg: String, groupId: String?) { Waiting.planned(engine.state.value).rules.moveApp(pkg, groupId)?.let(::edit) }
 
 /** The current time, refreshed every 30 seconds so screens stay fresh. */
 @Composable
@@ -76,9 +77,19 @@ fun ScreenTitle(text: String, sub: String? = null, onBack: (() -> Unit)? = null)
     }
 }
 
+/** [rememberState], but with the rules you'll have once every waiting change starts. Show and change these. */
+@Composable
+fun rememberPlanned(): State = rememberState().let { remember(it) { Waiting.planned(it) } }
+
+/** Rows in [content] say what applies until the waiting changes that [mine] picks start. */
+@Composable
+fun Starts(state: State, mine: (Edit) -> Boolean, content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalStartsAt provides state.pending.filter { mine(it.edit) }.maxOfOrNull { it.effectiveAt }, content = content)
+
 /** Says how long looser changes wait, or when the grace period ends. */
 @Composable
-fun WaitNote(state: State) {
+fun WaitNote() {
+    val state = rememberState()
     val zone = LocalContext.current.engine.env.zone
     val graceEnds = Core.graceEndsAt(state, rememberNow())
     val delay = state.rules.loosenDelayMin
@@ -103,6 +114,12 @@ fun PendingCards(pending: List<PendingChange>) {
         PaddedCard(Modifier.padding(vertical = 6.dp), color = Palette.WarnBg) {
             Text(Copy.WAITING, color = Palette.Warn, style = MaterialTheme.typography.labelMedium)
             Text(what, modifier = Modifier.padding(top = 4.dp))
+            val now = Copy.value(Waiting.current(context.engine.state.collectAsState().value.rules, p.edit))
+            val then = Copy.value(p.edit)
+            if (now != null && then != null && now != then) {
+                Hint(Copy.nowIs(now), Modifier.padding(top = 4.dp))
+                Hint(Copy.willBe(then), color = Palette.Text)
+            }
             Hint(Copy.startsAt(p.effectiveAt, context.engine.env.zone))
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton({ context.engine.send { Event.CancelPending(p.id, it) } }) { Text(Copy.CANCEL, color = Palette.Warn) }

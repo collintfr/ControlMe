@@ -279,6 +279,24 @@ class ScreenshotTest {
         }
     }
     @Test fun appRules() = shot("03-app-rules") { AppRulesScreen(YT, {}, {}) }
+    /** Looser changes that wait, made after the grace period. */
+    private fun withWaiting() = ctx.engine.run {
+        val r = state.value.rules
+        val social = r.groups.getValue("social")
+        val edits = listOf(
+            Edit.SetApp(YT, r.app(YT).copy(dailyLimitMin = 120, breatherSec = null)),
+            Edit.SetGroup("social", social.copy(apps = social.apps - "com.android.chrome", rules = social.rules.copy(dailyLimitMin = 90))),
+            Edit.SetLockdown(r.lockdown.copy(window = TimeWindow(23 * 60, 6 * 60), days = setOf(1, 2, 3, 4, 7))),
+            Edit.SetOverrides(r.overrides.copy(sliderRounds = 1)),
+            Edit.SetLoosenDelay(60),
+        )
+        replaceState(edits.fold(state.value.copy(setupDoneAt = 0)) { s, e -> Core.step(env, s, Event.EditRules(e, time())).state })
+    }
+    @Test fun waitingApp() { withWaiting(); shot("70-waiting-app") { Tall { AppRulesScreen(YT, {}, {}) } } }
+    @Test fun waitingGroup() { withWaiting(); shot("71-waiting-group") { Tall { GroupScreen("social", {}, avg) } } }
+    @Test fun waitingLockdown() { withWaiting(); shot("72-waiting-lockdown") { Tall { LockdownScreen {} } } }
+    @Test fun waitingSettings() { withWaiting(); shot("73-waiting-settings") { Tall { SettingsScreen(ready) {} } } }
+    @Test fun waitingApps() { withWaiting(); shot("74-waiting-apps") { AppsScreen({}, avg, startView = 1) } }
     @Test fun breather() = shot("04-breather") { CoverScreen(Effect.Breather("com.reddit.frontpage", 60, 4), {}, {}) }
     @Test fun timesUp() = shot("05-times-up") {
         CoverScreen(Effect.Block("com.android.chrome", BlockReason.DailyTotal, ctx.engine.time() + 3 * Time.HOUR, 2, true), {}, {})

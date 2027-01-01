@@ -98,3 +98,6 @@ On Monday at 9:00 AM you allow Reddit again, and the change waits 24 hours. At n
 
 ## 32. Changing the clock during sleep lockdown, or to get overrides back
 You spend your only app override for the week. Setting the clock a week ahead doesn't give you a new one. At 11:00 PM you set the clock to the next morning. Sleep lockdown stays on.
+
+## 33. Changing a rule twice while it waits
+YouTube has a 1-hour limit. On Monday at 9:00 AM you raise it to 2 hours. The screen shows 2 hours right away, and says that 1 hour applies until Tuesday at 9:00 AM. At noon you add a 30-second wait. That's stricter, so it starts right away, and the 2-hour limit still starts on Tuesday at 9:00 AM. If you cancel instead, the screen shows 1 hour again, and the 30-second wait stays.

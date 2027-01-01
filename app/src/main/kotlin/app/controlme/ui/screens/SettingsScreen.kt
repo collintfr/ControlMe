@@ -19,27 +19,28 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen(protection: Protection.Status, go: (Route) -> Unit) {
     val context = LocalContext.current
-    val state = rememberState()
+    val now = rememberState().rules
+    val state = rememberPlanned()
     ScrollingScreen {
         ScreenTitle(Copy.SETTINGS)
         SectionLabel(Copy.PROTECTION)
-        ProtectionCard(protection, state.rules.guardSettings, go)
+        Starts(state, { it is Edit.SetGuard }) { ProtectionCard(protection, state.rules.guardSettings, now.guardSettings, go) }
         SectionLabel(Copy.RULES)
-        RulesCard(state, go)
+        RulesCard(state, now, go)
         SectionLabel(Copy.OVERRIDES)
-        OverridesCard(state.rules.overrides, state.rules.emergencyHours) { context.edit(Edit.SetOverrides(it)) }
+        OverridesCard(state, now) { context.edit(Edit.SetOverrides(it)) }
         WaitingChanges(state) { it !is Edit.SetApp && it !is Edit.SetAppPlan && it !is Edit.SetTotalPlan }
         SectionLabel(Copy.UPDATES)
         UpdateCard(protection.installUpdates)
-        WaitNote(state)
+        WaitNote()
         SectionLabel(Copy.START_OVER)
-        ResetCard(state)
+        ResetCard(rememberState())
         Hint(Copy.LICENSE, Modifier.padding(8.dp), Palette.Dim)
     }
 }
 
 @Composable
-private fun ProtectionCard(p: Protection.Status, guard: Boolean, go: (Route) -> Unit) {
+private fun ProtectionCard(p: Protection.Status, guard: Boolean, guardNow: Boolean, go: (Route) -> Unit) {
     val context = LocalContext.current
     val open: (Intent) -> Unit = { context.startActivity(it) }
     RowsCard {
@@ -47,7 +48,7 @@ private fun ProtectionCard(p: Protection.Status, guard: Boolean, go: (Route) -> 
         StatusRow(Copy.DEVICE_ADMIN, p.admin, Copy.STOPS_CONTROLME_FROM_BEING_UNINSTALLED) { open(Protection.adminIntent(context)) }
         StatusRow(Copy.NOTIFICATIONS, p.notifications, Copy.FOR_BREAK_REMINDERS_AND_LOCKDOWN) { go(Route.Setup) }
         StatusRow(Copy.BATTERY, p.battery, Copy.KEEPS_ANDROID_FROM_STOPPING_CONTROLME) { open(Protection.batteryIntent(context)) }
-        SwitchRow(Copy.GUARD_CONTROLME_IN_SETTINGS, Copy.COVERS_CONTROLME_S_PAGES_IN, guard) { context.edit(Edit.SetGuard(it)) }
+        SwitchRow(Copy.GUARD_CONTROLME_IN_SETTINGS, Copy.COVERS_CONTROLME_S_PAGES_IN, guard, was = was(guardNow, guard, Copy::onOff)) { context.edit(Edit.SetGuard(it)) }
     }
 }
 
@@ -59,18 +60,26 @@ private fun StatusRow(title: String, on: Boolean, why: String, fix: () -> Unit) 
 }
 
 @Composable
-private fun RulesCard(state: State, go: (Route) -> Unit) {
+private fun RulesCard(state: State, now: Rules, go: (Route) -> Unit) {
     val context = LocalContext.current
     val r = state.rules
-    @Composable fun Link(title: String, sub: String, to: Route) = SettingRow(title, sub, Palette.Accent, { go(to) })
+    @Composable fun Link(title: String, sub: String, to: Route, was: String? = null) = SettingRow(title, sub, Palette.Accent, { go(to) }, was = was)
     RowsCard {
-        DelayRow(r.loosenDelayMin) { context.edit(Edit.SetLoosenDelay(it)) }
+        Starts(state, { it is Edit.SetLoosenDelay }) {
+            DelayRow(r.loosenDelayMin, was(now.loosenDelayMin, r.loosenDelayMin, Copy::minutes)) { context.edit(Edit.SetLoosenDelay(it)) }
+        }
         Core.graceEndsAt(state, rememberNow())?.let { ends ->
             SwitchRow(Copy.GRACE_PERIOD, Copy.graceUntil(ends, context.engine.env.zone), true) { context.edit(Edit.SetGrace(false)) }
         }
         val setBreak: (Int?) -> Unit = { context.edit(Edit.SetBreakReminder(it)) }
-        NumberRow(Copy.BREAK_REMINDER_FOR_ALL_APPS, r.breakReminderMin, 5..120, 5, Copy::every, NoneChoice(Copy.OFF) { setBreak(null) }, onSet = setBreak)
-        Link(Copy.SLEEP_LOCKDOWN, if (r.lockdown.enabled) Copy.span(r.lockdown.window) else Copy.OFF, Route.Lockdown)
+        Starts(state, { it is Edit.SetBreakReminder }) {
+            NumberRow(Copy.BREAK_REMINDER_FOR_ALL_APPS, r.breakReminderMin, 5..120, 5, Copy::every, NoneChoice(Copy.OFF) { setBreak(null) },
+                was = was(now.breakReminderMin, r.breakReminderMin) { it?.let(Copy::every) ?: Copy.OFF }, onSet = setBreak)
+        }
+        Starts(state, { it is Edit.SetLockdown }) {
+            fun say(l: Lockdown) = if (l.enabled) Copy.span(l.window) else Copy.OFF
+            Link(Copy.SLEEP_LOCKDOWN, say(r.lockdown), Route.Lockdown, was(now.lockdown, r.lockdown, Copy::lockdownValue))
+        }
         val parts = (Feed.entries + null).count { Feeds.rules(r, it).active }
         Link(Copy.PARTS, if (parts == 0) Copy.OFF else Copy.ruleCount(parts), Route.Parts)
         Link(Copy.ESSENTIAL_APPS, Copy.appCount((r.appsTreatedAs(Group.Essential) - context.systemApps).filterNot(Sites::isSite).size), Route.Lockdown)
@@ -79,18 +88,21 @@ private fun RulesCard(state: State, go: (Route) -> Unit) {
 }
 
 @Composable
-private fun DelayRow(delayMin: Int, onSet: (Int) -> Unit) {
+private fun DelayRow(delayMin: Int, was: String?, onSet: (Int) -> Unit) {
     var picking by remember { mutableStateOf(false) }
     val title = Copy.WAIT_BEFORE_LOOSER_RULES_START
-    SettingRow(title, Copy.minutes(delayMin), Palette.Accent, { picking = true })
+    SettingRow(title, Copy.minutes(delayMin), Palette.Accent, { picking = true }, was = was)
     if (picking) ChoiceDialog(title, Core.DELAY_CHOICES, delayMin, Copy::minutes, { picking = false }, onSet)
 }
 
 @Composable
-private fun OverridesCard(o: OverrideSettings, emergencyHours: Int, onSet: (OverrideSettings) -> Unit) {
+private fun OverridesCard(state: State, now: Rules, onSet: (OverrideSettings) -> Unit) {
     val context = LocalContext.current
-    RowsCard {
-        for (b in Bank.entries) BudgetRow(b, o.budget(b)) { onSet(o.withBudget(b, it)) }
+    val o = state.rules.overrides
+    val old = now.overrides
+    val emergencyHours = state.rules.emergencyHours
+    Starts(state, { it is Edit.SetOverrides }) { RowsCard {
+        for (b in Bank.entries) BudgetRow(b, o.budget(b), was(old.budget(b), o.budget(b)) { it?.toString() ?: Copy.NO_LIMIT }) { onSet(o.withBudget(b, it)) }
         Column(Modifier.padding(16.dp)) {
             Text(Copy.WAYS_TO_EARN_ONE)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -98,18 +110,23 @@ private fun OverridesCard(o: OverrideSettings, emergencyHours: Int, onSet: (Over
                     Chip(Copy.challengeName(k).substringBefore(" "), k in o.kinds) { onSet(o.copy(kinds = o.kinds.toggle(k))) }
                 }
             }
+            UntilHint(was(old.kinds, o.kinds) { ks -> ks.sorted().joinToString { Copy.challengeName(it) }.ifEmpty { Copy.OFF } })
         }
-        NumberRow(Copy.SLIDER_ROUNDS, o.sliderRounds, 1..15, 1, Copy::rounds, sub = "${o.sliderRounds}") { onSet(o.copy(sliderRounds = it)) }
-        NumberRow(Copy.TAP_IN_ORDER_ROUNDS, o.tapRounds, 1..8, 1, Copy::rounds, sub = "${o.tapRounds}") { onSet(o.copy(tapRounds = it)) }
-        NumberRow(Copy.REASON_LENGTH, o.reasonWords, 50..400, 10, Copy::words) { onSet(o.copy(reasonWords = it)) }
-        NumberRow(Copy.EMERGENCY_LENGTH, emergencyHours, Emergency.HOURS, 1, Copy::hours) { context.edit(Edit.SetEmergencyHours(it)) }
-    }
+        NumberRow(Copy.SLIDER_ROUNDS, o.sliderRounds, 1..15, 1, Copy::rounds, sub = "${o.sliderRounds}", was = was(old.sliderRounds, o.sliderRounds, Copy::rounds)) { onSet(o.copy(sliderRounds = it)) }
+        NumberRow(Copy.TAP_IN_ORDER_ROUNDS, o.tapRounds, 1..8, 1, Copy::rounds, sub = "${o.tapRounds}", was = was(old.tapRounds, o.tapRounds, Copy::rounds)) { onSet(o.copy(tapRounds = it)) }
+        NumberRow(Copy.REASON_LENGTH, o.reasonWords, 50..400, 10, Copy::words, was = was(old.reasonWords, o.reasonWords, Copy::words)) { onSet(o.copy(reasonWords = it)) }
+        Starts(state, { it is Edit.SetEmergencyHours }) {
+            NumberRow(Copy.EMERGENCY_LENGTH, emergencyHours, Emergency.HOURS, 1, Copy::hours, was = was(now.emergencyHours, emergencyHours, Copy::hours)) {
+                context.edit(Edit.SetEmergencyHours(it))
+            }
+        }
+    } }
 }
 
 @Composable
-private fun BudgetRow(bank: Bank, budget: Int?, onSet: (Int?) -> Unit) {
+private fun BudgetRow(bank: Bank, budget: Int?, was: String?, onSet: (Int?) -> Unit) {
     var picking by remember { mutableStateOf(false) }
-    SettingRow(Copy.eachWeek(bank), Copy.bankHelp(bank), onClick = { picking = true }) {
+    SettingRow(Copy.eachWeek(bank), Copy.bankHelp(bank), onClick = { picking = true }, was = was) {
         Text(budget?.toString() ?: Copy.NO_LIMIT, color = Palette.Accent, style = MaterialTheme.typography.titleMedium)
     }
     if (picking) NumberDialog(Copy.eachWeek(bank), budget, 0..14, 1, Int::toString, NoneChoice(Copy.NO_LIMIT) { onSet(null) }, { picking = false }, onSet)
