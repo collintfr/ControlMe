@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.PowerManager
+import android.util.LruCache
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -47,6 +48,9 @@ class GuardService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var ticker: Job? = null
     private var keyboards: Set<String> = emptySet()
+    @Volatile private var launchers: Set<String> = emptySet()
+    /** Each window's app. Asking a busy app takes seconds and freezes the shield, so ask once per window. */
+    private val windowApps = LruCache<Int, String>(64)
     private var lastGuardCheck = 0L
     private var lastPage: Page? = null
     private var lastPageAt = 0L
@@ -94,6 +98,7 @@ class GuardService : AccessibilityService() {
     override fun onServiceConnected() {
         instance = this
         keyboards = catalog.keyboards()
+        launchers = catalog.launchers()
         refreshApps()
         engine.send { Event.ServiceStarted(it) }
         sites.start()
@@ -115,7 +120,7 @@ class GuardService : AccessibilityService() {
     /** Finds your keyboards and system apps again, in the background because it reads every app. [then] runs after. */
     private fun refreshApps(then: () -> Unit = {}) {
         scope.launch {
-            keyboards = withContext(Dispatchers.IO) { engine.refreshEnv(); catalog.keyboards() }
+            keyboards = withContext(Dispatchers.IO) { engine.refreshEnv(); launchers = catalog.launchers(); catalog.keyboards() }
             sites.refreshBrowsers()
             then()
         }
@@ -135,16 +140,26 @@ class GuardService : AccessibilityService() {
     private fun front(): String? {
         // An app behind the lock screen isn't in use.
         if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) return null
-        val apps = windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && !it.isInPictureInPictureMode }
-        return WindowMapper.front(
-            apps.mapNotNull { w -> w.root?.packageName?.let { WindowMapper.AppWindow(it.toString(), w.isActive || w.isFocused) } }, keyboards,
-        )
+        return WindowMapper.front(appWindows(), keyboards)
+    }
+
+    private fun appWindows(): List<WindowMapper.AppWindow> = windows
+        .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && !it.isInPictureInPictureMode }
+        .mapNotNull { w -> appOf(w)?.let { WindowMapper.AppWindow(it, w.isActive || w.isFocused) } }
+
+    private fun appOf(w: AccessibilityWindowInfo): String? =
+        windowApps[w.id] ?: w.root?.packageName?.toString()?.also { windowApps.put(w.id, it) }
+
+    /** Takes the shield down if you left or the app may open. This is quick, so it can run often. */
+    private fun followShield() {
+        val apps = appWindows()
+        shield.follow(WindowMapper.front(apps, keyboards), engine.state.value.session?.pkg, homeShows = apps.any { it.pkg in launchers })
     }
 
     /** Tells the core which app is in front, and takes the shield down if it's not needed. */
     private fun look() {
+        followShield()
         val front = front()
-        shield.follow(front, engine.state.value.session?.pkg)
         engine.send { Event.Tick(it, front) }
         sites.read()
     }
@@ -157,9 +172,15 @@ class GuardService : AccessibilityService() {
 
     /** Covers a blocked app, or one that makes you wait. Returns false if the shield can't show. */
     fun shield(c: Cover): Boolean {
-        if (!shield.show(c, front())) return false
+        if (!shield.isLeaving(c) && !shield.show(c, front())) return false
         if (watchingShield?.isActive != true) watchingShield = scope.launch {
-            while (shield.up) { delay(SHIELD_CHECK_MS); look() }
+            // Keep looking for a while after it's gone. If you go back to the app, this catches it.
+            var left = CHECKS_AFTER
+            while (shield.up || left > 0) {
+                left = if (shield.up) CHECKS_AFTER else left - 1
+                repeat(SHIELD_FOLLOWS) { if (shield.up) followShield(); delay(SHIELD_FOLLOW_MS) }
+                look()
+            }
         }
         return true
     }
@@ -173,11 +194,16 @@ class GuardService : AccessibilityService() {
     private fun stopTicker() { ticker?.cancel(); ticker = null }
 
     /** If [pkg] is already in front, picks up right where you were. Returns false if it still has to be opened. */
-    fun resume(pkg: String): Boolean = (front() == pkg).also { if (it) look() }
+    fun resume(pkg: String): Boolean {
+        // Don't wait for the next look. That made Open seem broken.
+        val covered = shield.open(pkg)
+        val front = front()
+        return (front == pkg || (covered && front == null)).also { if (it) look() }
+    }
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         watchFeeds(e)
-        if (e.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) { lookSoon(); sites.changed(null) }
+        if (e.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) { if (shield.up) followShield(); lookSoon(); sites.changed(null) }
         val pkg = e.packageName?.toString() ?: return
         sites.changed(pkg)
         WindowMapper.foreground(e.eventType, pkg, e.className?.toString(), keyboards, packageName)?.let { p ->
@@ -258,7 +284,10 @@ class GuardService : AccessibilityService() {
     companion object {
         private const val TICK_MS = 30_000L
         private const val SETTLE_MS = 200L
-        private const val SHIELD_CHECK_MS = 700L
+        private const val SHIELD_FOLLOW_MS = 100L
+        /** How many times to follow the shield between 2 full looks. */
+        private const val SHIELD_FOLLOWS = 7
+        private const val CHECKS_AFTER = 8
         private const val TOAST_GAP_MS = 4_000L
         private const val MAX_NODES = 400
 

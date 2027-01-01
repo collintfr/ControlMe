@@ -71,6 +71,19 @@ class ShellTest {
         assertEquals(false, store.isOver("com.android.vending", "com.android.vending", 60_000))
     }
 
+    @Test fun goingHomeTakesTheShieldDownBeforeTheSwipeEnds() {
+        val open = ShieldTarget("com.yt", first = null, since = 0L)
+        // The home screen can show behind an app that's opening, or behind a small window. That alone isn't leaving.
+        assertEquals(false, open.isOver("com.yt", null, 5_000, homeShows = true))
+        val leaving = open.copy(leavingSince = 5_000)
+        assertEquals(false, leaving.isOver("com.yt", null, 5_100, homeShows = false))
+        assertEquals(true, leaving.isOver("com.yt", null, 5_100, homeShows = true))
+        // You stopped the swipe and stayed, so the shield can come back.
+        assertEquals(false, leaving.isLeaving(5_000 + ShieldTarget.LEAVE_MS + 1))
+        // You got home. Opening the app again covers it right away.
+        assertEquals(false, leaving.seen("launcher").isLeaving(5_200))
+    }
+
     /** The picker often has no icon, so ControlMe must ask Android for it by what it does. */
     @Test fun thePhonesFilePickerIsNeverBlocked() {
         ctx.installFake("com.maker.picker", system = true, handles = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE))
