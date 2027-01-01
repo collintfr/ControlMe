@@ -3,6 +3,7 @@ package app.controlme
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ApplicationProvider
+import app.controlme.core.BarNode
 import app.controlme.core.BarReading
 import app.controlme.core.Browsers
 import app.controlme.core.SiteCategory
@@ -18,6 +19,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 
 /** How ControlMe reads address bars and stores lists of websites. Rules are tested in :core. */
 @RunWith(RobolectricTestRunner::class)
@@ -43,6 +45,26 @@ class SitesTest {
         // Firefox 152 and newer.
         assertEquals(BarReading.Page("reddit.com"), read("ADDRESSBAR_URL_BOX", description = "Reddit. The heart of the internet reddit.com. Search or enter address"))
         assertEquals(BarReading.Typing, read("ADDRESSBAR_SEARCH_BOX", "red"))
+    }
+
+    @Test fun firefoxsHomeScreenIsNotAPage() {
+        fun node(id: String? = null, cls: String = "android.view.View", visible: Boolean = true, vararg children: AccessibilityNodeInfo) =
+            AccessibilityNodeInfo().apply {
+                viewIdResourceName = id
+                className = cls
+                isVisibleToUser = visible
+                children.forEach { shadowOf(this).addChild(it) }
+            }
+        val page = "android.webkit.WebView"
+        // A busy home screen has hundreds of parts. The hidden page belongs to another tab.
+        val stories = Array(400) { node() }
+        val home = SiteWatcher.lookAround(node(children = arrayOf(node(cls = page, visible = false), node(Browsers.FIREFOX_HOME, children = stories))))
+        assertEquals(false, home.showsPage)
+        assertEquals(BarReading.Page(null), Browsers.read(home.nodes))
+        val web = SiteWatcher.lookAround(node(children = arrayOf(node(cls = page))))
+        assertEquals(true, web.showsPage)
+        assertEquals(emptyList<BarNode>(), web.nodes)
+        assertEquals(true, SiteWatcher.lookAround(node(children = stories)).showsPage)
     }
 
     @Test fun theCoverLeavesTheAddressBarAndKeyboardFree() {

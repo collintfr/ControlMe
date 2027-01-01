@@ -83,6 +83,21 @@ class SiteProps : FunSpec({
         }
     }
 
+    test("Firefox's new tab is never a website, even while you type") {
+        val home = BarNode(Browsers.FIREFOX_HOME, null)
+        val typing = BarNode("ADDRESSBAR_SEARCH_BOX", "", focused = true)
+        checkAll(cfg, anyHost, Arb.boolean(), Arb.boolean()) { h, left, types ->
+            val open = BarMemory().look(1, bar(h), true).let { if (left) it.cameBack() else it }
+            val m = open.look(1, listOfNotNull(typing.takeIf { types }, home), showsPage = false)
+            listOf(m.sure, m.host, m.typing) shouldBe listOf(true, null, false)
+            // The same, if Firefox hides the home screen while you type.
+            val t = (1..BarMemory.LOOKS).fold(open) { acc, _ -> acc.look(1, listOf(typing), showsPage = false) }
+            listOf(t.sure, t.host, t.typing) shouldBe listOf(true, null, false)
+            // Typing over a page keeps the page.
+            open.look(1, listOf(typing), showsPage = true).host shouldBe h
+        }
+    }
+
     test("scrolling the address bar away, or switching apps and back, doesn't hide a website") {
         checkAll(cfg, anyHost, Arb.list(Arb.boolean(), 1..10)) { h, looks ->
             val open = BarMemory().look(1, bar(h), true)

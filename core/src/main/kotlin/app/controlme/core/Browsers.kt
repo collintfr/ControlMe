@@ -31,7 +31,12 @@ object Browsers {
     private const val FIREFOX_TYPING = "ADDRESSBAR_SEARCH_BOX"
     /** The part of Firefox's screen that holds [FIREFOX_BOX]. */
     const val FIREFOX_TOOLBAR = "composable_toolbar"
+    /** Firefox's own home screen, which is also its new tab. */
+    const val FIREFOX_HOME = "homepage.view"
     val firefoxTags = setOf(FIREFOX_BOX, FIREFOX_TYPING)
+
+    /** True if [nodes] can't say whether a page is open, so the rest of the screen matters. Firefox lets you type with no page open. */
+    fun needsScreen(nodes: List<BarNode>): Boolean = nodes.isEmpty() || nodes.any { it.id == FIREFOX_TYPING }
 
     /** Names that many browsers share. ControlMe tries these in browsers that aren't in [own]. */
     private val common = listOf("url_bar", "mozac_browser_toolbar_url_view", "url_bar_title", "location_bar_edit_text", "url_field", "omnibarTextInput")
@@ -68,7 +73,7 @@ object Browsers {
      * [ownScreen] means there's no page either: the browser shows its own screen, like a new tab or your list of tabs.
      */
     fun read(nodes: List<BarNode>, ownScreen: Boolean = false): BarReading? {
-        if (nodes.isEmpty() && ownScreen) return BarReading.Page(null)
+        if (nodes.any { it.id == FIREFOX_HOME } || (ownScreen && needsScreen(nodes))) return BarReading.Page(null)
         if (nodes.any { it.id == FIREFOX_TYPING || (it.focused && it.id != FIREFOX_BOX) }) return BarReading.Typing
         val bar = nodes.firstOrNull() ?: return null
         val address = if (bar.id == FIREFOX_BOX) addressInDescription(bar.description.orEmpty()) else bar.text ?: bar.description
@@ -120,7 +125,7 @@ data class BarMemory(
     /** Adds one look at [window]. [nodes] is its address bar, if there is one. [showsPage] means a web page is on screen. */
     fun look(window: Int, nodes: List<BarNode>, showsPage: Boolean): BarMemory {
         val m = if (window == this.window) this else BarMemory(window, known = known)
-        val empty = if (nodes.isEmpty() && !showsPage) m.emptyLooks + 1 else 0
+        val empty = if (Browsers.needsScreen(nodes) && !showsPage) m.emptyLooks + 1 else 0
         val now = m.copy(emptyLooks = empty, foundBar = m.foundBar || nodes.isNotEmpty(), typing = false)
         return when (val r = Browsers.read(nodes, ownScreen = m.known && empty >= LOOKS)) {
             is BarReading.Page -> now.copy(host = r.host, known = true)

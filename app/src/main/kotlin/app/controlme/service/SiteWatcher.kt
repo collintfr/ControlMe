@@ -93,7 +93,9 @@ class SiteWatcher(private val service: GuardService, private val scope: Coroutin
         val window = windowOf(b) ?: return
         val root = window.root ?: return
         val bar = findBar(b, root)
-        val m = (memory[b] ?: BarMemory()).look(window.id, bar.map { it.toBarNode() }, showsPage = bar.isEmpty() && showsPage(root))
+        val nodes = bar.map { it.toBarNode() }
+        val screen = if (Browsers.needsScreen(nodes)) lookAround(root) else null
+        val m = (memory[b] ?: BarMemory()).look(window.id, nodes + screen?.nodes.orEmpty(), showsPage = screen?.showsPage ?: true)
         memory[b] = m
         if (m.lookAgain) scope.launch { delay(READ_GAP_MS); read() }
         if (cover.up) cover.move(pageArea(b, window, bar.firstOrNull()), hasBar = bar.any { it.isVisibleToUser })
@@ -133,14 +135,6 @@ class SiteWatcher(private val service: GuardService, private val scope: Coroutin
             .flatMap { it.parts().take(MAX_BAR_PARTS).filter { n -> n.viewIdResourceName in Browsers.firefoxTags } }
     }
 
-    /** True if a web page is on screen, or if the screen has too many parts to tell. */
-    private fun showsPage(root: AccessibilityNodeInfo): Boolean {
-        // Skip what's hidden, like the pages of your other tabs.
-        var looked = 0
-        val page = root.parts { it.isVisibleToUser }.take(MAX_SCREEN_PARTS).onEach { looked++ }.any { it.className == WEB_PAGE }
-        return page || looked == MAX_SCREEN_PARTS
-    }
-
     private fun pageArea(pkg: String, window: AccessibilityWindowInfo, bar: AccessibilityNodeInfo?): Rect {
         val keyboard = service.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.let { Rect().apply(it::getBoundsInScreen) }
         val all = Rect().apply(window::getBoundsInScreen)
@@ -158,6 +152,19 @@ class SiteWatcher(private val service: GuardService, private val scope: Coroutin
         private const val MAX_SCREEN_PARTS = 300
         /** Browsers use this name for the page, whatever engine they run. */
         private const val WEB_PAGE = "android.webkit.WebView"
+
+        /** What's on a browser's screen. [nodes] holds the parts that Android can't search for, like Firefox's home screen. */
+        class Screen(val showsPage: Boolean, val nodes: List<BarNode>)
+
+        /** Looks through the screen for a web page, or for the browser's own home screen. */
+        fun lookAround(root: AccessibilityNodeInfo): Screen {
+            // Skip what's hidden, like the pages of your other tabs.
+            val parts = root.parts { it.isVisibleToUser }.take(MAX_SCREEN_PARTS).toList()
+            if (parts.any { it.className == WEB_PAGE }) return Screen(true, emptyList())
+            val home = parts.filter { it.viewIdResourceName == Browsers.FIREFOX_HOME }.map { it.toBarNode() }
+            // With this many parts, a page could still be further down.
+            return Screen(home.isEmpty() && parts.size == MAX_SCREEN_PARTS, home)
+        }
 
         /** The page: the part of [window] on the bigger side of [bar], and above the [keyboard]. */
         fun pageArea(window: Rect, bar: Rect?, keyboard: Rect?): Rect {
