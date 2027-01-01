@@ -21,7 +21,7 @@ Your daily total starts at 3h 05m and drops 10% each Monday, down to 1h 30m. If 
 Your daily total is 2h 30m. Maps doesn't count, and Messages is essential. You use Maps for 20 minutes, then YouTube until your total runs out. ControlMe blocks YouTube and Reddit, because both count. Maps and Messages still open.
 
 ## 7. Breather and opens
-Reddit has a 60-second wait and up to 6 opens a day. Each time you open it, you wait 60 seconds, then it opens. If you leave and come back within 15 seconds, it doesn't count as a new open. The 7th open of the day is blocked.
+Reddit has a 60-second wait and up to 6 opens a day. Each time you open it, you wait 60 seconds, then it opens. If you leave and come back within 1 minute, it doesn't count as a new open, so you don't wait again. If you leave during the wait, you weren't in the app yet, so the wait starts over. The 7th open of the day is blocked.
 
 ## 8. Break reminder
 Instagram has a break reminder every 20 minutes. After 20 minutes you get a nudge. After 40 minutes you get another.

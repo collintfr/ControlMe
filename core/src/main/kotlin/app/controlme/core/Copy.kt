@@ -521,6 +521,7 @@ object Copy {
     const val THE_DAYS_LOCKDOWN_STARTS_ON = "The days lockdown starts on."
     const val TIMES = "Times"
     const val REMIND_ME_BEFORE = "Remind me before"
+    const val WAIT_GRACE = "If you go back within 1 minute of leaving, you don't wait again."
     const val NO_REMINDER = "No reminder"
     const val APPS_THAT_STILL_OPEN = "Apps that still open"
     const val NO_ESSENTIAL_APPS_YET_YOUR = "No essential apps yet. Your phone app always works."

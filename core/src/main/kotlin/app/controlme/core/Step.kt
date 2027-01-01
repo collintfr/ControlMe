@@ -124,8 +124,11 @@ sealed interface Effect {
 data class Decision(val state: State, val effects: List<Effect> = emptyList())
 
 object Core {
-    /** Re-entering the same app this soon after leaving isn't a new open. */
-    const val GRACE_MS = 15_000L
+    /**
+     * Going back to the app or website you were just in isn't a new open for this long after you leave.
+     * It doesn't wait, and it doesn't use up an open. Leaving during a wait doesn't count as being in the app.
+     */
+    const val GRACE_MS = Time.MINUTE
 
     /** A breather pass lasts this long after the wait ends. */
     const val PASS_MS = 60_000L

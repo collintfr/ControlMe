@@ -160,7 +160,7 @@ class Scenarios : FunSpec({
             use(2)
             if (i == 0) {
                 // Coming right back isn't a new open.
-                home(); waitSeconds(10); open(REDDIT); expectOpen(REDDIT)
+                home(); waitSeconds(60); open(REDDIT); expectOpen(REDDIT)
                 state.opens[today]!![REDDIT] shouldBe 1
             }
             home(); wait(30)

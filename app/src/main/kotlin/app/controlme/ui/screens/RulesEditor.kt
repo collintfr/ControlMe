@@ -59,6 +59,7 @@ private fun ControlledRules(r: AppRules, site: Boolean, set: (AppRules) -> Unit)
 
 @Composable
 private fun AllowedTimesRule(window: TimeWindow?, onSet: (TimeWindow?) -> Unit) {
+    if (r.breatherSec != null) Hint(Copy.WAIT_GRACE, Modifier.padding(8.dp))
     var picking by remember { mutableStateOf(false) }
     RuleRow(Copy.ALLOWED_TIMES, window?.let(Copy::span) ?: Copy.ANY_TIME, window != null, { picking = true }) { onSet(if (it) EVENING else null) }
     if (picking) WindowDialog(Copy.ALLOWED_TIMES, window ?: EVENING, { picking = false }, onSet)
