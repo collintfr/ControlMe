@@ -388,6 +388,11 @@ data class State(
     val browsers: Map<String, BrowserCheck> = emptyMap(),
     /** The last reading of the phone's clock. See [PhoneClock]. */
     val clock: ClockReading? = null,
+    /** How far the phone's clock is ahead of ControlMe's time. */
+    val clockAhead: Long = 0,
+    /** The time zone ControlMe uses, and when it switches to the one the phone has now. */
+    val zone: String? = null,
+    val newZoneAt: Long? = null,
 )
 
 /** Facts about the phone that the shell supplies. Not saved. */

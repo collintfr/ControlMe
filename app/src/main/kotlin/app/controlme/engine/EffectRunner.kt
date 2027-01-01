@@ -2,6 +2,7 @@ package app.controlme.engine
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import android.os.SystemClock
 import app.controlme.core.Copy
 import app.controlme.core.Cover
 import app.controlme.core.Effect
@@ -17,7 +18,7 @@ import kotlinx.coroutines.launch
 
 /** Carries out the core's effects on the phone. No rules live here. */
 class EffectRunner(private val context: Context, private val engine: Engine, private val catalog: AppCatalog) {
-    private var lastWidget = 0L
+    private var lastWidget = -WIDGET_GAP_MS
     private lateinit var scope: CoroutineScope
 
     fun start(scope: CoroutineScope) {
@@ -79,7 +80,7 @@ class EffectRunner(private val context: Context, private val engine: Engine, pri
             }
             is Effect.NoOverridesLeft -> notify(Notice.Overrides, Copy.NO_OVERRIDES_LEFT, Copy.earnOverride(0, e.bank))
             Effect.RefreshWidget -> {
-                val now = System.currentTimeMillis()
+                val now = SystemClock.elapsedRealtime()
                 if (now - lastWidget > WIDGET_GAP_MS) {
                     lastWidget = now
                     Widgets.refresh(context)
@@ -90,7 +91,7 @@ class EffectRunner(private val context: Context, private val engine: Engine, pri
 
     private fun blockTitle(e: Effect.Block): String {
         val state = engine.state.value
-        val limit = Limits.behind(e.reason, state, Time.day(System.currentTimeMillis(), engine.env.zone), e.rule)
+        val limit = Limits.behind(e.reason, state, Time.day(engine.time(), engine.env.zone), e.rule)
         return Copy.blockTitle(e, limit, state.rules.groupOf(e.rule)?.second?.name, catalog::label)
     }
 

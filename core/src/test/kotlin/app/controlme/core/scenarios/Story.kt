@@ -39,14 +39,17 @@ class Story(val zone: ZoneId = ZoneId.of("America/Chicago")) {
 
     val today: Int get() = Time.day(now, zone)
 
-    /** How far someone has moved the phone's clock. */
+    /** How far someone has moved the phone's clock, and the time zone they picked. */
     private var moved = 0L
+    private var phoneZone = zone.id
 
-    /** Someone sets the phone's clock ahead, or back if [minutes] is below 0. No real time passes. */
-    fun moveClock(minutes: Int) { now += minutes * Time.MINUTE; moved += minutes * Time.MINUTE }
+    /** Someone sets the phone's clock ahead, or back if [minutes] is below 0. Real time, like [now], stays the same. */
+    fun moveClock(minutes: Int) { moved += minutes * Time.MINUTE }
+    /** Someone picks a time zone by hand. */
+    fun pickZone(id: String) { phoneZone = id; effects = send(Event.Tick(now)) }
 
     private fun send(e: Event): List<Effect> {
-        val d = Core.step(env, PhoneClock.follow(state, ClockReading(now, now - moved, 0)), e)
+        val d = PhoneClock.step(env, state, ClockReading(now + moved, now, 0, phoneZone)) { at -> e.also { at shouldBe now } }
         state = d.state
         return d.effects
     }

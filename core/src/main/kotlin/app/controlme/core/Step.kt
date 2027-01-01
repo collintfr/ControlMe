@@ -253,7 +253,7 @@ object Core {
             feedUse = s.feedUse, feedIntervals = s.feedIntervals, feedSession = s.feedSession,
             siteUse = s.siteUse, site = s.site, lastSite = s.lastSite, browsers = s.browsers,
             emergencyUntil = s.emergencyUntil, emergencyReady = s.emergencyReady, emergencyUsage = s.emergencyUsage,
-            clock = s.clock,
+            clock = s.clock, clockAhead = s.clockAhead, zone = s.zone, newZoneAt = s.newZoneAt,
         )
         val rules = Strictness.apply(s.rules, edit)
         val plans = when (edit) {

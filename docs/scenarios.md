@@ -94,4 +94,7 @@ You put the Reddit app and reddit.com in one group with a 30-minute limit. You u
 You block social media websites. ControlMe covers instagram.com and linkedin.com. You need LinkedIn, so you add it to the websites to allow. That makes your rules looser, so it starts after 24 hours. Then LinkedIn opens, and Instagram stays covered.
 
 ## 31. Changing the phone's clock
-On Monday at 9:00 AM you allow Reddit again, and the change waits 24 hours. You set the phone's clock 2 days ahead. Reddit stays blocked, and the change still has 24 hours to wait. At noon you use YouTube for 20 minutes, then set the clock back an hour. ControlMe keeps counting, and blocks YouTube after 10 more minutes. Reddit opens on Tuesday at 9:00 AM, after a real day.
+On Monday at 9:00 AM you allow Reddit again, and the change waits 24 hours. At noon you use YouTube for 20 minutes, then set the clock back an hour. ControlMe keeps counting, and blocks YouTube after 10 more minutes. You set the clock 2 days ahead, and then pick a time zone where it's already Tuesday. YouTube and Reddit stay blocked. On the real Tuesday, YouTube opens again. Reddit opens at 9:00 AM.
+
+## 32. Changing the clock during sleep lockdown, or to get overrides back
+You spend your only app override for the week. Setting the clock a week ahead doesn't give you a new one. At 11:00 PM you set the clock to the next morning. Sleep lockdown stays on.

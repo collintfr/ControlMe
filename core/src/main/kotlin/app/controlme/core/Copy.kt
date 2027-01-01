@@ -366,6 +366,10 @@ object Copy {
     fun looserWait(min: Int) = "Looser rules start in ${minutes(min)}. Stricter rules start right away."
     const val WAITING = "Waiting to start"
     fun startsAt(at: Long, zone: ZoneId) = "Starts ${dayAndTime(at, zone)}."
+    fun clockIsOff(at: Long, zone: ZoneId) =
+        "Your phone's clock doesn't match ControlMe's time, ${dayAndTime(at, zone)}. Limits and waits follow ControlMe's time. " +
+            "To match them, turn on automatic date and time in Android Settings."
+    fun newZone(at: Long, zone: ZoneId) = "You changed your phone's time zone. ControlMe switches to it ${dayAndTime(at, zone)}."
     const val START_NOW = "Start now with an override"
     private fun dayAndTime(at: Long, zone: ZoneId) = "${weekday.format(Time.zoned(at, zone))} at ${clock(at, zone)}"
 

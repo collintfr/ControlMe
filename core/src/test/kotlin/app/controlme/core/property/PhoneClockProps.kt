@@ -2,7 +2,6 @@ package app.controlme.core.property
 
 import app.controlme.core.*
 import io.kotest.core.spec.style.FunSpec
-import io.kotest.matchers.longs.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.kotest.property.Arb
 import io.kotest.property.PropTestConfig
@@ -13,54 +12,106 @@ import kotlin.math.abs
 class PhoneClockProps : FunSpec({
     val cfg = PropTestConfig(iterations = 300)
     val noon = Gens.BASE + 12 * Time.HOUR
-    val jump = Arb.long(-30 * 24 * Time.HOUR..30 * 24 * Time.HOUR).filter { abs(it) >= PhoneClock.TOLERANCE_MS }
+    val month = 30 * 24 * Time.HOUR
+    val jump = Arb.long(-month..month).filter { abs(it) >= PhoneClock.CLOSE_MS }
     val passed = Arb.long(0L..5 * Time.HOUR)
-    val start = ClockReading(noon, 7 * Time.HOUR, 3)
+    val start = ClockReading(noon, 7 * Time.HOUR, 3, "UTC")
     val busy = State(
         pending = listOf(PendingChange(1, Edit.SetDailyTotal(null), noon + 24 * Time.HOUR)),
         grants = listOf(Grant(GrantTarget.App("yt"), noon + 10 * Time.MINUTE)),
         emergencyUntil = noon + 20 * Time.HOUR, setupDoneAt = noon - Time.HOUR,
         installs = mapOf("new" to noon - Time.HOUR, "old" to 0L),
-        session = Session("yt", noon - Time.MINUTE, noon), lastSeen = noon, clock = start,
+        session = Session("yt", noon - Time.MINUTE, noon), lastSeen = noon, clock = start, zone = "UTC",
     )
+    /** The phone has been on for [on] more, and its clock is [ahead] of the real time. */
+    fun later(on: Long, ahead: Long = 0, auto: Boolean = false, internet: Boolean = false) =
+        ClockReading(noon + on + ahead, start.upMs + on, 3, "UTC", auto, auto, if (internet) noon + on else null)
+    fun State.waits() = copy(clock = null, clockAhead = 0)
 
-    test("moving the clock never changes how long anything has left") {
-        checkAll(cfg, jump, passed) { ms, later ->
-            val now = ClockReading(noon + later + ms, start.upMs + later, 3)
+    test("setting the clock by hand never changes ControlMe's time, however often you do it") {
+        checkAll(cfg, Arb.list(Arb.pair(passed, jump), 1..8), Arb.boolean()) { moves, internet ->
+            var s = busy
+            var on = 0L
+            for ((ms, ahead) in moves) {
+                on += ms
+                val now = later(on, ahead, internet = internet)
+                s = PhoneClock.follow(s, now)
+                PhoneClock.time(s, now.at) shouldBe noon + on
+            }
+            s.waits() shouldBe busy.waits()
+        }
+    }
+
+    test("turning automatic time back on doesn't trust a clock that's still wrong") {
+        checkAll(cfg, jump, passed) { ahead, on ->
+            val set = PhoneClock.follow(busy, later(on, ahead))
+            val auto = later(on, ahead, auto = true)
+            val s = PhoneClock.follow(PhoneClock.follow(set, auto), auto)
+            PhoneClock.time(s, auto.at) shouldBe noon + on
+            val right = later(on, auto = true)
+            PhoneClock.time(PhoneClock.follow(s, right), right.at) shouldBe noon + on
+        }
+    }
+
+    test("a restart with a wrong clock doesn't skip ahead or go back") {
+        checkAll(cfg, jump, passed) { ahead, on ->
+            val set = PhoneClock.follow(busy, later(0, ahead))
+            // The clock is still wrong, or the phone fixed it while it started.
+            for (wrong in listOf(ahead, 0L)) {
+                val now = ClockReading(noon + on + wrong, on, 4, "UTC")
+                PhoneClock.time(PhoneClock.follow(set, now), now.at) shouldBe noon + on
+            }
+        }
+    }
+
+    test("time while the phone is off still counts") {
+        checkAll(cfg, passed, Arb.long(0L..month)) { on, off ->
+            val now = ClockReading(noon + off + on, on, 4, "UTC")
             val s = PhoneClock.follow(busy, now)
-            s.pending.single().effectiveAt - now.at shouldBe 24 * Time.HOUR - later
-            s.grants.single().until - now.at shouldBe 10 * Time.MINUTE - later
-            s.emergencyUntil!! - now.at shouldBe 20 * Time.HOUR - later
-            now.at - s.setupDoneAt!! shouldBe Time.HOUR + later
-            now.at - s.session!!.countedUntil shouldBe later
-            s.installs shouldBe mapOf("new" to noon - Time.HOUR + ms, "old" to 0L)
+            PhoneClock.time(s, now.at) shouldBe now.at
+            s.waits() shouldBe busy.waits()
         }
     }
 
-    test("moving the clock and then putting it back changes nothing") {
-        checkAll(cfg, jump) { ms ->
-            PhoneClock.follow(PhoneClock.follow(busy, start.copy(at = noon + ms)), start) shouldBe busy
+    test("when the phone fixes a wrong clock, waits stay as long as they were") {
+        checkAll(cfg, jump, passed, Arb.boolean()) { wrong, on, internet ->
+            // ControlMe started out with the wrong time.
+            val s = PhoneClock.follow(busy.copy(clock = start.copy(autoTime = true)), later(on, wrong, auto = true, internet = internet))
+            val now = PhoneClock.time(s, noon + on + wrong)
+            now shouldBe if (internet) noon + on else noon + on + wrong
+            s.pending.single().effectiveAt - now shouldBe 24 * Time.HOUR - on
+            s.emergencyUntil!! - now shouldBe 20 * Time.HOUR - on
+            s.grants.single().until - now shouldBe 10 * Time.MINUTE - on
+            now - s.session!!.countedUntil shouldBe on
+            s.installs["old"] shouldBe 0L
         }
     }
 
-    test("a clock nobody moves changes no saved time, even after a restart") {
-        checkAll(cfg, passed, passed) { on, off ->
-            PhoneClock.follow(busy, ClockReading(noon + on, start.upMs + on, 3)).copy(clock = start) shouldBe busy
-            PhoneClock.follow(busy, ClockReading(noon + off + on, on, 4)).copy(clock = start) shouldBe busy
+    test("small corrections from the phone don't pile up") {
+        var s = busy.copy(clock = start.copy(autoTime = true))
+        repeat(1_000) { i ->
+            val now = later((i + 1) * 60_000L, (i + 1) * 500L, auto = true)
+            s = PhoneClock.follow(s, now)
+            s.clockAhead shouldBe 0L
+        }
+        s.pending shouldBe busy.pending
+    }
+
+    test("a time zone you pick by hand waits, and one the phone picks doesn't") {
+        val zones = Arb.element("Pacific/Kiritimati", "Asia/Tokyo", "America/Chicago", "Pacific/Pago_Pago")
+        checkAll(cfg, zones, Arb.boolean(), Arb.int(15..24 * 60)) { zone, auto, wait ->
+            val from = busy.copy(rules = Rules(loosenDelayMin = wait), clock = start.copy(autoTime = auto, autoZone = auto))
+            val s = PhoneClock.follow(from, later(0, auto = auto).copy(zone = zone))
+            s.zone shouldBe if (auto) zone else "UTC"
+            val almost = PhoneClock.follow(s, later(wait * Time.MINUTE - 1, auto = auto).copy(zone = zone))
+            almost.zone shouldBe s.zone
+            PhoneClock.follow(almost, later(wait * Time.MINUTE, auto = auto).copy(zone = zone)).zone shouldBe zone
         }
     }
 
-    test("many small moves add up") {
-        var s = busy
-        var now = start
-        repeat(100) { now = ClockReading(now.at + 1_000 + 500, now.upMs + 1_000, 3); s = PhoneClock.follow(s, now) }
-        abs(s.pending.single().effectiveAt - now.at - (24 * Time.HOUR - 100_000)) shouldBeLessThan PhoneClock.TOLERANCE_MS
-    }
-
-    test("a clock that's wrong after a restart can't stretch an emergency") {
-        checkAll(cfg, Arb.long(1L..30 * 24 * Time.HOUR), Arb.long(0L..Time.HOUR)) { back, on ->
-            val now = ClockReading(noon - back, on, 4)
-            PhoneClock.follow(busy, now).emergencyUntil!! - now.at shouldBeLessThan 20 * Time.HOUR + PhoneClock.TOLERANCE_MS
-        }
+    test("going back to your time zone ends the wait") {
+        val s = PhoneClock.follow(busy, later(0).copy(zone = "Asia/Tokyo"))
+        s.newZoneAt shouldBe noon + 24 * Time.HOUR
+        PhoneClock.follow(s, later(1)).newZoneAt shouldBe null
     }
 })
