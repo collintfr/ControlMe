@@ -66,6 +66,54 @@ class SiteProps : FunSpec({
         Browsers.read(emptyList(), ownScreen = true) shouldBe BarReading.Page(null)
     }
 
+    fun bar(h: String?) = listOf(BarNode("url_bar", h ?: "Search or type web address"))
+
+    test("closing a website is never mistaken for having it open") {
+        checkAll(cfg, anyHost, Arb.boolean(), Arb.boolean()) { h, newWindow, showsPage ->
+            val open = BarMemory().cameBack().look(1, bar(h), true)
+            (open.sure to open.host) shouldBe (true to h)
+            // You close the browser, or only the tab, and come back. There's no address bar on this screen.
+            var m = open.cameBack()
+            repeat(BarMemory.LOOKS) {
+                m = m.look(if (newWindow) 2 else 1, emptyList(), showsPage = newWindow && showsPage)
+                // It must never say the closed website is open, not even for a moment.
+                (m.sure && m.host == h) shouldBe false
+            }
+            (m.sure to m.host) shouldBe (true to null)
+        }
+    }
+
+    test("Firefox's new tab is never a website, even while you type") {
+        val home = BarNode(Browsers.FIREFOX_HOME, null)
+        val typing = BarNode("ADDRESSBAR_SEARCH_BOX", "", focused = true)
+        checkAll(cfg, anyHost, Arb.boolean(), Arb.boolean()) { h, left, types ->
+            val open = BarMemory().look(1, bar(h), true).let { if (left) it.cameBack() else it }
+            val m = open.look(1, listOfNotNull(typing.takeIf { types }, home), showsPage = false)
+            listOf(m.sure, m.host, m.typing) shouldBe listOf(true, null, false)
+            // The same, if Firefox hides the home screen while you type.
+            val t = (1..BarMemory.LOOKS).fold(open) { acc, _ -> acc.look(1, listOf(typing), showsPage = false) }
+            listOf(t.sure, t.host, t.typing) shouldBe listOf(true, null, false)
+            // Typing over a page keeps the page.
+            open.look(1, listOf(typing), showsPage = true).host shouldBe h
+        }
+    }
+
+    test("scrolling the address bar away, or switching apps and back, doesn't hide a website") {
+        checkAll(cfg, anyHost, Arb.list(Arb.boolean(), 1..10)) { h, looks ->
+            val open = BarMemory().look(1, bar(h), true)
+            for (leave in looks) {
+                val m = looks.fold(open) { acc, left -> (if (left || leave) acc.cameBack() else acc).look(1, emptyList(), showsPage = true) }
+                (m.sure to m.host) shouldBe (true to h)
+            }
+        }
+    }
+
+    test("a browser whose address bar never shows isn't called readable") {
+        checkAll(cfg, Arb.list(Arb.boolean(), 1..10)) { pages ->
+            pages.fold(BarMemory()) { m, page -> m.look(1, emptyList(), page) }.sure shouldBe false
+        }
+    }
+
     test("rules for a site cover everything under it, and nothing else") {
         checkAll(cfg, anyHost, label) { h, sub ->
             val r = Rules(apps = mapOf("site:$h" to AppRules(Group.Banned)))

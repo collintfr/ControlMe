@@ -16,10 +16,12 @@ import app.controlme.ui.theme.Palette
 @Composable
 fun AppRulesScreen(pkg: String, go: (Route) -> Unit, back: () -> Unit) {
     val context = LocalContext.current
-    val state = rememberState()
+    val now = rememberState().rules
+    val state = rememberPlanned()
     val own = state.rules.app(pkg)
     val label = remember(pkg) { context.catalog.label(pkg) }
     val set: (AppRules) -> Unit = { context.edit(Edit.SetApp(pkg, it)) }
+    val mine = { e: Edit -> e.key == "app:$pkg" || e.key == "appPlan:$pkg" }
     val inGroup = state.rules.groupOf(pkg)
 
     ScrollingScreen {
@@ -36,7 +38,7 @@ fun AppRulesScreen(pkg: String, go: (Route) -> Unit, back: () -> Unit) {
             }
         }
         if (inGroup != null) SectionLabel(Copy.OWN_RULES)
-        RulesEditor(own, forGroup = false, set = set)
+        Starts(state, mine) { RulesEditor(own, forGroup = false, now = now.app(pkg), set = set) }
         if (own.group == Group.Controlled) {
             Gap()
             LinkCard(Copy.STEP_DOWN_PLAN, if (pkg in state.rules.appPlans) Copy.ON_THIS_APP_S_LIMIT else Copy.OFF_LOWER_THIS_APP_S) { go(Route.AppPlan(pkg)) }
@@ -44,10 +46,10 @@ fun AppRulesScreen(pkg: String, go: (Route) -> Unit, back: () -> Unit) {
         Gap()
         LinkCard(Copy.SEE_TRENDS) { go(Route.Trends(pkg)) }
 
-        WaitingChanges(state) { it.key == "app:$pkg" || it.key == "appPlan:$pkg" }
+        WaitingChanges(state, mine)
         Gap()
         val newUntil = Core.newAppGraceEndsAt(state, pkg, rememberNow())
-        if (newUntil != null) InfoNote(Copy.newAppGrace(newUntil, context.engine.env.zone)) else WaitNote(state)
+        if (newUntil != null) InfoNote(Copy.newAppGrace(newUntil, context.engine.env.zone)) else WaitNote()
         if (own.group != Group.Normal) {
             TextButton({ set(AppRules()) }, Modifier.padding(top = 8.dp)) { Text(Copy.removeAllRules(label), color = Palette.Muted) }
         }

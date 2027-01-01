@@ -160,8 +160,11 @@ class Scenarios : FunSpec({
             use(2)
             if (i == 0) {
                 // Coming right back isn't a new open.
-                home(); waitSeconds(10); open(REDDIT); expectOpen(REDDIT)
+                home(); waitSeconds(60); open(REDDIT); expectOpen(REDDIT)
                 state.opens[today]!![REDDIT] shouldBe 1
+                // After a minute, it is. Leaving during the wait doesn't get you out of it.
+                home(); waitSeconds(61)
+                repeat(3) { open(REDDIT); expectBreather(REDDIT, 60); waitSeconds(2); home(); waitSeconds(1) }
             }
             home(); wait(30)
         }
@@ -567,6 +570,24 @@ class Scenarios : FunSpec({
         effects.filterIsInstance<Effect.NoOverridesLeft>().size shouldBe 1
         at("Mon 23:00"); moveClock(10 * 60)
         open(YOUTUBE); expectBlocked(YOUTUBE, BlockReason.Lockdown)
+    }
+
+    story("33. Changing a rule twice while it waits") {
+        fun limits(min: Int, wait: Int?) = AppRules(Group.Controlled, dailyLimitMin = min, breatherSec = wait)
+        fun shown() = Waiting.planned(state).rules.app(YOUTUBE)
+        rules(Rules(apps = mapOf(YOUTUBE to limits(60, null))))
+        at("Mon 09:00"); edit(Edit.SetApp(YOUTUBE, limits(120, null)))
+        shown() shouldBe limits(120, null)
+        state.rules.app(YOUTUBE) shouldBe limits(60, null)
+        at("Mon 12:00"); edit(Edit.SetApp(YOUTUBE, limits(120, 30)))
+        shown() shouldBe limits(120, 30)
+        state.rules.app(YOUTUBE) shouldBe limits(60, 30)
+        val before = state
+        at("Tue 09:00"); open(YOUTUBE); state.rules.app(YOUTUBE) shouldBe limits(120, 30)
+        // The other ending: you cancel instead.
+        state = before
+        state = Core.step(env, before, Event.CancelPending(before.pending.single().id, now - 1)).state
+        shown() shouldBe limits(60, 30)
     }
 })
 

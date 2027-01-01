@@ -20,7 +20,8 @@ import app.controlme.ui.theme.Palette
 @Composable
 fun WebsitesScreen(go: (Route) -> Unit) {
     val context = LocalContext.current
-    val state = rememberState()
+    val inForce = rememberState().rules
+    val state = rememberPlanned()
     val now = rememberNow()
     var adding by remember { mutableStateOf(false) }
     val sites = remember(state.rules) { Sites.all(state.rules).filter { Sites.category(it) == null }.sortedBy(Copy::siteName) }
@@ -31,9 +32,9 @@ fun WebsitesScreen(go: (Route) -> Unit) {
         BigButton(Copy.ADD_WEBSITE) { adding = true }
         SectionLabel(Copy.YOUR_WEBSITES)
         if (sites.isEmpty()) Hint(Copy.NO_WEBSITES, Modifier.padding(horizontal = 8.dp))
-        else RowsCard { for (key in sites) SiteRow(key, state, now, go) }
+        else RowsCard { for (key in sites) SiteRow(key, state, inForce, now, go) }
         SectionLabel(Copy.SITE_CATEGORIES)
-        RowsCard { for (c in SiteCategory.entries) SiteRow(c.key, state, now, go) }
+        RowsCard { for (c in SiteCategory.entries) SiteRow(c.key, state, inForce, now, go) }
         if (browsers.isNotEmpty()) {
             SectionLabel(Copy.YOUR_BROWSERS)
             RowsCard {
@@ -56,7 +57,7 @@ fun WebsitesScreen(go: (Route) -> Unit) {
 }
 
 @Composable
-private fun SiteRow(key: String, state: State, now: Long, go: (Route) -> Unit) {
+private fun SiteRow(key: String, state: State, inForce: Rules, now: Long, go: (Route) -> Unit) {
     val r = state.rules.effective(key)
     val used = Usage.appMs(state, Time.day(now, LocalContext.current.engine.env.zone), key)
     val sub = listOfNotNull(
@@ -64,14 +65,18 @@ private fun SiteRow(key: String, state: State, now: Long, go: (Route) -> Unit) {
         Copy.siteSummary(r, key in state.rules.appPlans),
         used.takeIf { it >= Time.MINUTE }?.let(Copy::usedToday),
     ).joinToString(" · ")
-    SettingRow(Copy.siteName(key), sub, if (r.group == Group.Banned) Palette.Bad else Palette.Muted, { go(Route.Website(key)) }, icon = key) { Chevron() }
+    Starts(state, { it.key == "app:$key" }) {
+        val was = was(inForce.effective(key), r) { Copy.siteSummary(it, false) }
+        SettingRow(Copy.siteName(key), sub, if (r.group == Group.Banned) Palette.Bad else Palette.Muted, { go(Route.Website(key)) }, icon = key, was = was) { Chevron() }
+    }
 }
 
 /** Rules for one website or one category. */
 @Composable
 fun WebsiteScreen(key: String, go: (Route) -> Unit, back: () -> Unit) {
     val context = LocalContext.current
-    val state = rememberState()
+    val inForce = rememberState().rules
+    val state = rememberPlanned()
     val own = state.rules.app(key)
     val inGroup = state.rules.groupOf(key)
     val category = Sites.category(key)
@@ -90,13 +95,17 @@ fun WebsiteScreen(key: String, go: (Route) -> Unit, back: () -> Unit) {
                 Modifier.padding(bottom = 12.dp),
             ) { go(Route.Group(id)) }
         }
-        SiteRulesEditor(own, canBeNone = category != null || inGroup != null, followsGroup = inGroup != null, set)
-        if (category != null) Exceptions(category, state.rules.siteExceptions[category].orEmpty())
+        Starts(state, { it.key == "app:$key" }) {
+            SiteRulesEditor(own, canBeNone = category != null || inGroup != null, followsGroup = inGroup != null, now = inForce.app(key), set)
+        }
+        if (category != null) Starts(state, { it is Edit.SetSiteExceptions && it.category == category }) {
+            Exceptions(category, state.rules.siteExceptions[category].orEmpty(), inForce.siteExceptions[category].orEmpty())
+        }
         WaitingChanges(state) { it.key == "app:$key" || it is Edit.SetSiteExceptions && it.category == category }
         Gap()
         InfoNote(Copy.SITE_TIME)
         Gap()
-        WaitNote(state)
+        WaitNote()
         if (category == null) TextButton({
             if (inGroup != null) context.moveApp(key, null)
             set(AppRules())
@@ -117,14 +126,14 @@ fun WebsiteScreen(key: String, go: (Route) -> Unit, back: () -> Unit) {
 
 /** Websites that this category's rules leave alone. */
 @Composable
-private fun Exceptions(c: SiteCategory, sites: Set<String>) {
+private fun Exceptions(c: SiteCategory, sites: Set<String>, now: Set<String>) {
     val context = LocalContext.current
     var adding by remember { mutableStateOf(false) }
     val set: (Set<String>) -> Unit = { context.edit(Edit.SetSiteExceptions(c, it)) }
     SectionLabel(Copy.ALLOWED_WEBSITES)
     RowsCard {
         for (s in sites.sorted()) SettingRow(s, icon = Sites.SITE + s) { TextButton({ set(sites - s) }) { Text(Copy.REMOVE, color = Palette.Muted) } }
-        SettingRow(Copy.ADD_WEBSITE, Copy.ALLOWED_WEBSITES_HELP, onClick = { adding = true })
+        SettingRow(Copy.ADD_WEBSITE, Copy.ALLOWED_WEBSITES_HELP, onClick = { adding = true }, was = was(now, sites) { it.sorted().joinToString().ifEmpty { Copy.NONE } })
     }
     if (adding) AddressDialog(Copy.ADD_WEBSITE.removePrefix("+ "), { adding = false }) { set(sites + it.removePrefix(Sites.SITE)) }
 }

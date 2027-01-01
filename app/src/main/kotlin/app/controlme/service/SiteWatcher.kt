@@ -4,8 +4,8 @@ import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import app.controlme.catalog
+import app.controlme.core.BarMemory
 import app.controlme.core.BarNode
-import app.controlme.core.BarReading
 import app.controlme.core.Browsers
 import app.controlme.core.Cover
 import app.controlme.core.Event
@@ -32,12 +32,10 @@ class SiteWatcher(private val service: GuardService, private val scope: Coroutin
     private var browsers: Set<String> = emptySet()
     private var browser: String? = null
     private var openedAt = 0L
-    private var foundBar = false
     private var toldUnreadable = false
-    /** How many looks in a row found no address bar and no page. */
-    private var emptyLooks = 0
-    /** The last website in each browser, for when its address bar is hidden. */
-    private val lastHost = mutableMapOf<String, String?>()
+    private val memory = mutableMapOf<String, BarMemory>()
+    /** Where each browser's address bar was, and in what window. The cover leaves that space free even if the bar is hidden. */
+    private val barPlace = mutableMapOf<String, Pair<Rect, Rect>>()
     private var sent: Pair<String, String?>? = null
     private var soon: Job? = null
     private var waiting: Job? = null
@@ -69,9 +67,8 @@ class SiteWatcher(private val service: GuardService, private val scope: Coroutin
         if (pkg == null || pkg !in browsers) return
         browser = pkg
         openedAt = System.currentTimeMillis()
-        foundBar = false
         toldUnreadable = false
-        emptyLooks = 0
+        memory[pkg] = memory[pkg]?.cameBack() ?: BarMemory()
         read(again = true)
         waiting = scope.launch { delay(GIVE_UP_MS); read() }
     }
@@ -96,22 +93,19 @@ class SiteWatcher(private val service: GuardService, private val scope: Coroutin
         val window = windowOf(b) ?: return
         val root = window.root ?: return
         val bar = findBar(b, root)
-        // One empty look can happen while a page loads, so it takes 2.
-        emptyLooks = if (bar.isEmpty() && foundBar && !showsPage(root)) emptyLooks + 1 else 0
-        if (emptyLooks == 1) scope.launch { delay(READ_GAP_MS); read() }
-        val reading = Browsers.read(bar.map { it.toBarNode() }, ownScreen = emptyLooks >= 2)
-        if (cover.up) cover.move(pageArea(window, bar.firstOrNull()), hasBar = bar.any { it.isVisibleToUser })
-        when (reading) {
-            is BarReading.Page -> { foundBar = true; lastHost[b] = reading.host }
-            // Wait until the page opens.
-            BarReading.Typing -> { foundBar = true; if (!again) return }
-            null -> if (!foundBar && !toldUnreadable && System.currentTimeMillis() - openedAt >= GIVE_UP_MS) {
-                toldUnreadable = true
-                engine.send { Event.BrowserUnreadable(b, it) }
-            }
+        val nodes = bar.map { it.toBarNode() }
+        val screen = if (Browsers.needsScreen(nodes)) lookAround(root) else null
+        val m = (memory[b] ?: BarMemory()).look(window.id, nodes + screen?.nodes.orEmpty(), showsPage = screen?.showsPage ?: true)
+        memory[b] = m
+        if (m.lookAgain) scope.launch { delay(READ_GAP_MS); read() }
+        if (cover.up) cover.move(pageArea(b, window, bar.firstOrNull()), hasBar = bar.any { it.isVisibleToUser })
+        if (!m.foundBar && !m.known && !toldUnreadable && System.currentTimeMillis() - openedAt >= GIVE_UP_MS) {
+            toldUnreadable = true
+            engine.send { Event.BrowserUnreadable(b, it) }
         }
-        if (reading == null && b !in lastHost) return
-        val now = b to lastHost[b]
+        // While you type, wait until the page opens.
+        if (!m.sure || (m.typing && !again)) return
+        val now = b to m.host
         if (!again && now == sent) return
         sent = now
         engine.send { Event.SiteSeen(b, now.second, now.second?.let(service.siteLists::categoriesOf).orEmpty(), it) }
@@ -122,7 +116,7 @@ class SiteWatcher(private val service: GuardService, private val scope: Coroutin
         val b = browser ?: return
         val window = windowOf(b) ?: return
         val bar = window.root?.let { findBar(b, it) }.orEmpty()
-        if (!cover.show(c, b, pageArea(window, bar.firstOrNull()), hasBar = bar.any { it.isVisibleToUser })) return
+        if (!cover.show(c, b, pageArea(b, window, bar.firstOrNull()), hasBar = bar.any { it.isVisibleToUser })) return
         if (following?.isActive != true) following = scope.launch {
             while (cover.up) { delay(FOLLOW_MS); read(again = true) }
         }
@@ -141,21 +135,13 @@ class SiteWatcher(private val service: GuardService, private val scope: Coroutin
             .flatMap { it.parts().take(MAX_BAR_PARTS).filter { n -> n.viewIdResourceName in Browsers.firefoxTags } }
     }
 
-    /** True if a web page is on screen, or if the screen has too many parts to tell. */
-    private fun showsPage(root: AccessibilityNodeInfo): Boolean {
-        // Skip what's hidden, like the pages of your other tabs.
-        var looked = 0
-        val page = root.parts { it.isVisibleToUser }.take(MAX_SCREEN_PARTS).onEach { looked++ }.any { it.className == WEB_PAGE }
-        return page || looked == MAX_SCREEN_PARTS
-    }
-
-    private fun pageArea(window: AccessibilityWindowInfo, bar: AccessibilityNodeInfo?): Rect {
+    private fun pageArea(pkg: String, window: AccessibilityWindowInfo, bar: AccessibilityNodeInfo?): Rect {
         val keyboard = service.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.let { Rect().apply(it::getBoundsInScreen) }
-        return pageArea(
-            Rect().apply(window::getBoundsInScreen),
-            bar?.takeIf { it.isVisibleToUser }?.let { Rect().apply(it::getBoundsInScreen) },
-            keyboard,
-        )
+        val all = Rect().apply(window::getBoundsInScreen)
+        val seen = bar?.takeIf { it.isVisibleToUser }?.let { Rect().apply(it::getBoundsInScreen) }
+        // The keyboard can push the bar up, so that isn't its usual place.
+        if (seen != null && !seen.isEmpty && keyboard == null) barPlace[pkg] = all to seen
+        return pageArea(all, seen ?: barPlace[pkg]?.takeIf { it.first == all }?.second, keyboard)
     }
 
     companion object {
@@ -166,6 +152,19 @@ class SiteWatcher(private val service: GuardService, private val scope: Coroutin
         private const val MAX_SCREEN_PARTS = 300
         /** Browsers use this name for the page, whatever engine they run. */
         private const val WEB_PAGE = "android.webkit.WebView"
+
+        /** What's on a browser's screen. [nodes] holds the parts that Android can't search for, like Firefox's home screen. */
+        class Screen(val showsPage: Boolean, val nodes: List<BarNode>)
+
+        /** Looks through the screen for a web page, or for the browser's own home screen. */
+        fun lookAround(root: AccessibilityNodeInfo): Screen {
+            // Skip what's hidden, like the pages of your other tabs.
+            val parts = root.parts { it.isVisibleToUser }.take(MAX_SCREEN_PARTS).toList()
+            if (parts.any { it.className == WEB_PAGE }) return Screen(true, emptyList())
+            val home = parts.filter { it.viewIdResourceName == Browsers.FIREFOX_HOME }.map { it.toBarNode() }
+            // With this many parts, a page could still be further down.
+            return Screen(home.isEmpty() && parts.size == MAX_SCREEN_PARTS, home)
+        }
 
         /** The page: the part of [window] on the bigger side of [bar], and above the [keyboard]. */
         fun pageArea(window: Rect, bar: Rect?, keyboard: Rect?): Rect {

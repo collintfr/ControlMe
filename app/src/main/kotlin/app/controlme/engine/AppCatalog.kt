@@ -139,6 +139,10 @@ class AppCatalog(private val context: Context) {
         context.getSystemService(InputMethodManager::class.java).enabledInputMethodList.map { it.packageName }
     }
 
+    /** Your home screen apps. Android Settings has a stand-in home screen for startup, which doesn't count. */
+    fun launchers(): Set<String> =
+        setOrEmpty { activities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)).toList() } - GuardPatterns.settingsPackages
+
     /** This phone's file and photo pickers, plus Android's other screens that apps open. */
     private fun systemScreens(): Set<String> {
         val pickers = activities(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")) +

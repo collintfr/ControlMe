@@ -352,6 +352,8 @@ data class State(
     val ruleOverridesUsed: Int = 0,
     /** True once you've had the one-time reset that came with separate override banks. */
     val hadBankReset: Boolean = false,
+    /** True once you've had the one-time update that gives everyone their emergency back. */
+    val hadEmergencyReset: Boolean = false,
     /** package -> time until which the app may open without a breather. */
     val breatherPass: Map<String, Long> = emptyMap(),
     val remindedLockdownFor: Long? = null,

@@ -26,26 +26,28 @@ import app.controlme.ui.theme.Palette
 /** With [pkg] null, shows your daily total plan and a list of app plans. With a [pkg], edits that app's plan. */
 @Composable
 fun PlanScreen(pkg: String?, go: (Route) -> Unit, back: () -> Unit) {
-    val state = rememberState()
+    val now = rememberState().rules
+    val state = rememberPlanned()
     val today = Time.day(rememberNow(), LocalContext.current.engine.env.zone)
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
     ScrollingScreen {
-        if (pkg != null) AppPlan(pkg, state, today, back)
+        if (pkg != null) AppPlan(pkg, state, now, today, back)
         else {
             ScreenTitle(Copy.PLAN)
             Tabs(listOf(Copy.DAILY_TOTAL, Copy.EACH_APP), tab, Modifier.padding(bottom = 12.dp)) { tab = it }
-            if (tab == 0) TotalPlan(state, today) else AppPlans(state, today, go)
+            if (tab == 0) TotalPlan(state, now, today) else AppPlans(state, now, today, go)
         }
         Gap()
-        WaitNote(state)
+        WaitNote()
     }
 }
 
 @Composable
-private fun AppPlan(pkg: String, state: State, today: Int, back: () -> Unit) {
+private fun AppPlan(pkg: String, state: State, now: Rules, today: Int, back: () -> Unit) {
     val context = LocalContext.current
     ScreenTitle(Copy.STEP_DOWN_PLAN, remember(pkg) { context.catalog.label(pkg) }, onBack = back)
+    Starts(state, { it.key == "appPlan:$pkg" }) { UntilHint(was(now.appPlans[pkg], state.rules.appPlans[pkg], Copy::planValue), Modifier.padding(start = 8.dp, bottom = 12.dp)) }
     PlanEditor(state.rules.appPlans[pkg], state.plans[Limits.appKey(pkg)], today, state.rules.app(pkg).dailyLimitMin ?: 60) {
         context.edit(Edit.SetAppPlan(pkg, it))
     }
@@ -53,15 +55,19 @@ private fun AppPlan(pkg: String, state: State, today: Int, back: () -> Unit) {
 }
 
 @Composable
-private fun TotalPlan(state: State, today: Int) {
+private fun TotalPlan(state: State, now: Rules, today: Int) {
     val context = LocalContext.current
     val limit = state.rules.dailyTotalMin
     val setLimit: (Int?) -> Unit = { context.edit(Edit.SetDailyTotal(it)) }
-    if (state.rules.totalPlan == null) {
+    Starts(state, { it.key == "totalPlan" }) {
+        UntilHint(was(now.totalPlan, state.rules.totalPlan, Copy::planValue), Modifier.padding(start = 8.dp, bottom = 12.dp))
+    }
+    if (state.rules.totalPlan == null) Starts(state, { it.key == "total" }) {
         CardBox {
             NumberRow(
                 Copy.DAILY_TOTAL, limit, 15..720, 15, Copy::minutes, NoneChoice(Copy.NO_LIMIT) { setLimit(null) },
-                sub = limit?.let(Copy::aDay) ?: Copy.NO_LIMIT, onSet = setLimit,
+                sub = limit?.let(Copy::aDay) ?: Copy.NO_LIMIT,
+                was = was(now.dailyTotalMin, limit) { it?.let(Copy::aDay) ?: Copy.NO_LIMIT }, onSet = setLimit,
             )
         }
         Gap()
@@ -71,14 +77,17 @@ private fun TotalPlan(state: State, today: Int) {
 }
 
 @Composable
-private fun AppPlans(state: State, today: Int, go: (Route) -> Unit) {
+private fun AppPlans(state: State, now: Rules, today: Int, go: (Route) -> Unit) {
     val catalog = LocalContext.current.catalog
     val controlled = state.rules.apps.filter { (k, r) -> r.group == Group.Controlled && !Sites.isSite(k) }.keys.sortedBy(catalog::label)
     if (controlled.isEmpty()) Text(Copy.SET_AN_APP_TO_CONTROLLED, color = Palette.Muted, modifier = Modifier.padding(8.dp))
     RowsCard {
         for (pkg in controlled) {
             val sub = state.rules.appPlans[pkg]?.let { Copy.planNow(StepDown.limitOn(it, today, state.plans[Limits.appKey(pkg)]), it.floorMin) }
-            SettingRow(catalog.label(pkg), sub ?: Copy.NO_PLAN, onClick = { go(Route.AppPlan(pkg)) }) { AppIcon(pkg, 28.dp) }
+            Starts(state, { it.key == "appPlan:$pkg" }) {
+                val was = was(now.appPlans[pkg], state.rules.appPlans[pkg], Copy::planValue)
+                SettingRow(catalog.label(pkg), sub ?: Copy.NO_PLAN, onClick = { go(Route.AppPlan(pkg)) }, was = was) { AppIcon(pkg, 28.dp) }
+            }
         }
     }
 }

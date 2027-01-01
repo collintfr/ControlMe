@@ -21,6 +21,7 @@ import app.controlme.core.Copy
 import app.controlme.core.Group
 import app.controlme.ui.AppIcon
 import app.controlme.ui.Hint
+import app.controlme.ui.UntilHint
 import app.controlme.ui.theme.Palette
 
 /** One color for each kind of rule, used wherever groups or apps are listed. */
@@ -56,7 +57,7 @@ fun IconRow(pkgs: List<String>, max: Int, size: Dp, modifier: Modifier = Modifie
 
 /** One group: a stripe in its rule's color, its name, its rules, and its apps' icons, most used first. */
 @Composable
-fun GroupCard(g: AppGroup, avg: Map<String, Long>, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun GroupCard(g: AppGroup, avg: Map<String, Long>, onClick: () -> Unit, modifier: Modifier = Modifier, was: String? = null) {
     val color = groupColor(g.rules.group)
     Row(
         modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(18.dp)).background(Palette.Surface)
@@ -72,6 +73,7 @@ fun GroupCard(g: AppGroup, avg: Map<String, Long>, onClick: () -> Unit, modifier
                 Text("  ›", color = Palette.Dim)
             }
             Hint(Copy.groupSummary(g.rules, g.mode, g.apps.size))
+            UntilHint(was)
             IconRow(g.apps.sortedByDescending { avg[it] ?: 0L }, 7, 28.dp, Modifier.padding(top = 10.dp))
         }
     }
