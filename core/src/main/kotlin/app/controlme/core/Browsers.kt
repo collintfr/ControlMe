@@ -97,3 +97,43 @@ object Browsers {
         return ascii.takeIf { it.length <= 253 && labels.size >= 2 && labels.all { l -> l.length <= 63 && label.matches(l) } }
     }
 }
+
+/**
+ * What ControlMe knows about the website in one browser. The address bar can scroll out of view, so this remembers
+ * the last website. It forgets it when you close the browser or go to a screen that isn't a web page, like a new tab.
+ */
+data class BarMemory(
+    /** The browser's window. Closing the browser and opening it again makes a new one. */
+    val window: Int? = null,
+    val host: String? = null,
+    /** ControlMe has read an address bar in this browser, so [host] means something, even if it's null. */
+    val known: Boolean = false,
+    /** It found an address bar since you last came back to the browser. */
+    val foundBar: Boolean = false,
+    /** How many looks in a row found no address bar and no page. */
+    val emptyLooks: Int = 0,
+    val typing: Boolean = false,
+) {
+    /** You came back to the browser. Its window may be the same one. */
+    fun cameBack() = copy(foundBar = false, emptyLooks = 0, typing = false)
+
+    /** Adds one look at [window]. [nodes] is its address bar, if there is one. [showsPage] means a web page is on screen. */
+    fun look(window: Int, nodes: List<BarNode>, showsPage: Boolean): BarMemory {
+        val m = if (window == this.window) this else BarMemory(window, known = known)
+        val empty = if (nodes.isEmpty() && !showsPage) m.emptyLooks + 1 else 0
+        val now = m.copy(emptyLooks = empty, foundBar = m.foundBar || nodes.isNotEmpty(), typing = false)
+        return when (val r = Browsers.read(nodes, ownScreen = m.known && empty >= LOOKS)) {
+            is BarReading.Page -> now.copy(host = r.host, known = true)
+            BarReading.Typing -> now.copy(typing = true)
+            null -> now
+        }
+    }
+
+    /** One empty look can happen while a page loads, so look again soon. */
+    val lookAgain: Boolean get() = known && emptyLooks in 1 until LOOKS
+
+    /** False if there's nothing to tell the core yet. After you come back, a remembered website needs a page on screen. */
+    val sure: Boolean get() = known && (foundBar || !lookAgain || host == null)
+
+    companion object { const val LOOKS = 2 }
+}
