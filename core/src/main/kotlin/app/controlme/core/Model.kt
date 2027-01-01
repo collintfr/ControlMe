@@ -386,6 +386,8 @@ data class State(
     val site: SiteSession? = null,
     val lastSite: LastSite? = null,
     val browsers: Map<String, BrowserCheck> = emptyMap(),
+    /** The last reading of the phone's clock. See [PhoneClock]. */
+    val clock: ClockReading? = null,
 )
 
 /** Facts about the phone that the shell supplies. Not saved. */

@@ -1,11 +1,15 @@
 package app.controlme.engine
 
 import android.content.Context
+import android.os.SystemClock
+import android.provider.Settings
 import androidx.annotation.VisibleForTesting
+import app.controlme.core.ClockReading
 import app.controlme.core.Core
 import app.controlme.core.Effect
 import app.controlme.core.Env
 import app.controlme.core.Event
+import app.controlme.core.PhoneClock
 import app.controlme.core.State
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +31,8 @@ class Engine(
     private val envSource: () -> Env,
     private val scope: CoroutineScope,
     private val now: () -> Long = System::currentTimeMillis,
+    /** Reads the clock, and how long the phone has been on. */
+    private val readClock: () -> ClockReading = { now().let { ClockReading(it, it, 0) } },
 ) {
     private val _state = MutableStateFlow(store.load())
     val state: StateFlow<State> = _state
@@ -37,16 +43,18 @@ class Engine(
     @Volatile var env: Env = envSource()
         private set
 
-    private val inbox = Channel<Event>(Channel.UNLIMITED)
+    private val inbox = Channel<Pair<Event, ClockReading>>(Channel.UNLIMITED)
     private var lastSave = 0L
 
     init {
         scope.launch {
-            for (e in inbox) {
-                val d = Core.step(env, _state.value, e)
+            for ((e, clock) in inbox) {
+                val s = PhoneClock.follow(_state.value, clock)
+                val clockMoved = s.copy(clock = null) != _state.value.copy(clock = null)
+                val d = Core.step(env, s, e)
                 _state.value = d.state
                 // These come often; save them at most every 30 seconds. Save everything else right away.
-                if ((e !is Event.Tick && e !is Event.FeedSeen && e !is Event.SiteSeen) || now() - lastSave > 30_000L) {
+                if (clockMoved || (e !is Event.Tick && e !is Event.FeedSeen && e !is Event.SiteSeen) || now() - lastSave > 30_000L) {
                     store.save(d.state)
                     lastSave = now()
                 }
@@ -56,7 +64,7 @@ class Engine(
     }
 
     /** Sends an event that happens now. */
-    fun send(make: (Long) -> Event) { inbox.trySend(make(now())) }
+    fun send(make: (Long) -> Event) { readClock().let { inbox.trySend(make(it.at) to it) } }
 
     /** Tests only: start from a prepared state. */
     @VisibleForTesting
@@ -70,7 +78,10 @@ class Engine(
         @OptIn(ExperimentalCoroutinesApi::class)
         fun create(context: Context, catalog: AppCatalog): Engine {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
-            val engine = Engine(StateStore(context.filesDir), catalog::env, scope)
+            val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
+            val engine = Engine(StateStore(context.filesDir), catalog::env, scope, readClock = {
+                ClockReading(System.currentTimeMillis(), SystemClock.elapsedRealtime(), boot)
+            })
             EffectRunner(context.applicationContext, engine, catalog).start(CoroutineScope(SupervisorJob() + Dispatchers.Main))
             return engine
         }
